@@ -1,14 +1,18 @@
-/* Меню: переключение панелей и обработка кнопок */
+/* Меню: переключение панелей и обработка кнопок. Запуск игры и возврат в меню */
 (function (S) {
   'use strict';
   const $ = s => document.querySelector(s);
   const INFO = {
-    new: ['new.title', 'new.text'],
     continue: ['cont.title', 'cont.text'],
     credits: ['cred.title', 'cred.text'],
     exit: ['exit.title', 'exit.text']
   };
+  const ERR = {
+    ru: 'Не удалось запустить игру. Обновите страницу и попробуйте снова.',
+    en: 'Could not start the game. Reload the page and try again.'
+  };
   let current = 'panel-menu';
+  let playing = false;                         // игра запущена: повторный запуск запрещён
 
   function show(id) {
     current = id;
@@ -18,11 +22,63 @@
       p.setAttribute('aria-hidden', String(!on));
     });
   }
+  function hidePanels() {
+    current = '';
+    document.querySelectorAll('.panel').forEach(p => {
+      p.classList.remove('active');
+      p.setAttribute('aria-hidden', 'true');
+    });
+  }
   function showInfo(action) {
     $('#info-title').dataset.i18n = INFO[action][0];
     $('#info-text').dataset.i18n = INFO[action][1];
     S.i18n.apply($('#panel-info'));
     show('panel-info');
+  }
+  function showError() {
+    const lang = S.settings && S.settings.get().lang === 'en' ? 'en' : 'ru';
+    $('#info-title').dataset.i18n = 'new.title';
+    delete $('#info-text').dataset.i18n;       // текст задаём вручную, чтобы i18n его не перезаписал
+    S.i18n.apply($('#panel-info'));
+    $('#info-text').textContent = ERR[lang];
+    show('panel-info');
+  }
+
+  // Меню целиком (логотип, панели, фон, эффекты) скрывается inline-стилем: HTML и CSS не меняются
+  function setMenuVisible(on) {
+    document.querySelectorAll('#app, #bg, .fx').forEach(el => { el.style.display = on ? '' : 'none'; });
+  }
+
+  function startGame() {
+    if (playing) return;                       // защита от повторного запуска
+    playing = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    hidePanels();
+    let ok = false;
+    try {
+      ok = !!S.game && typeof S.game.start === 'function' && S.game.start() !== false &&
+        (typeof S.game.isRunning !== 'function' || S.game.isRunning());
+    } catch (err) {
+      console.error('[SL.menu] Ошибка запуска игры:', err);
+      try { S.game.stop(); } catch (e) { /* игра не успела запуститься */ }
+    }
+    if (!ok) {
+      playing = false;
+      setMenuVisible(true);
+      showError();
+      return;
+    }
+    setMenuVisible(false);
+    if (S.background && S.background.stop) S.background.stop();   // фон не крутится под игрой
+  }
+
+  function exitGame() {
+    if (!playing) return;
+    playing = false;
+    try { S.game.stop(); } catch (err) { console.error('[SL.menu] Ошибка остановки игры:', err); }
+    setMenuVisible(true);
+    if (S.background && S.background.start) S.background.start();
+    show('panel-menu');
   }
 
   S.menu = {
@@ -32,11 +88,16 @@
         if (!b) return;
         S.audio.click();
         const a = b.dataset.action;
-        if (a === 'back') show('panel-menu');
+        if (a === 'new') startGame();
+        else if (a === 'back') show('panel-menu');
         else if (a === 'settings') show('panel-settings');
         else if (INFO[a]) showInfo(a);
       });
-      document.addEventListener('keydown', e => { if (e.key === 'Escape' && current !== 'panel-menu') show('panel-menu'); });
+      document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (playing) exitGame();
+        else if (current !== 'panel-menu') show('panel-menu');
+      });
     }
   };
 })(window.SL = window.SL || {});
