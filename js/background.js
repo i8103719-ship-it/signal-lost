@@ -61,9 +61,12 @@
   const dust = Array.from({ length: 45 }, () => ({ x: rnd() * W, y: rnd() * H, vx: (rnd() - 0.5) * 4, vy: (rnd() - 0.5) * 2.5, a: 0.1 + rnd() * 0.3 }));
   const fogs = Array.from({ length: 4 }, (_, i) => ({ x: rnd() * W, y: H * 0.55 + rnd() * H * 0.2, s: 1 + rnd(), v: (i % 2 ? 1 : -1) * (2 + rnd() * 3) }));
   let last = 0, glitchUntil = 0, lossUntil = 0, nextGlitch = 2, nextLoss = 9;
+  let raf = 0, running = false, built = false;   // управление циклом: start() / stop()
 
   function frame(ms) {
-    requestAnimationFrame(frame);
+    raf = 0;
+    if (!running) return;                      // stop() вызван — цикл не продолжается
+    raf = requestAnimationFrame(frame);
     if (ms - last < 33) return;                // ~30 FPS
     const dt = Math.min((ms - last) / 1000, 0.1), t = ms / 1000;
     last = ms;
@@ -111,5 +114,17 @@
     }
   }
 
-  S.background = { start() { build(); requestAnimationFrame(frame); } };
+  S.background = {
+    start() {
+      if (running) return;                     // повторный вызов не создаёт второй цикл
+      last = 0;                                // после паузы время кадров считается заново
+      running = true;
+      if (!built) { build(); built = true; }   // сцена рисуется один раз
+      if (!raf) raf = requestAnimationFrame(frame);
+    },
+    stop() {
+      running = false;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    }
+  };
 })(window.SL = window.SL || {});
