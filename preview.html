@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIGNAL LOST — Character Preview</title>
+<style>
+body {
+  margin: 0;
+  padding: 20px;
+  background: #080b0e;
+  color: #dce5e9;
+  font-family: monospace;
+  text-align: center;
+}
+h1 { color: #46e08f; }
+canvas {
+  width: min(100%, 640px);
+  height: auto;
+  image-rendering: pixelated;
+  background: #111820;
+  border: 1px solid #35434d;
+}
+p { color: #8c9ba5; }
+</style>
+</head>
+<body>
+
+<h1>SIGNAL LOST</h1>
+<p>Техник — анимация ходьбы</p>
+<canvas id="preview" width="640" height="400"></canvas>
+<p>4 направления × 4 кадра</p>
+
+<script src="js/game/sprite.js"></script>
+<script>
+const canvas = document.getElementById('preview');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+const sprite = SL.playerSprite;
+const directions = ['down', 'left', 'right', 'up'];
+
+directions.forEach((dir, row) => {
+  ctx.fillStyle = '#46e08f';
+  ctx.font = '16px monospace';
+  ctx.fillText(dir.toUpperCase(), 15, 35 + row * 95);
+
+  for (let frame = 0; frame < 4; frame++) {
+    ctx.drawImage(
+      sprite.sheet,
+      frame * 32,
+      row * 32,
+      32, 32,
+      145 + frame * 115,
+      10 + row * 95,
+      64, 64
+    );
+    ctx.fillStyle = '#84939c';
+    ctx.fillText('' + frame, 170 + frame * 115, 85 + row * 95);
+  }
+});
+</script>
+
+</body>
+</html>
