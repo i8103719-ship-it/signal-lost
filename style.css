@@ -1,0 +1,47 @@
+/* SIGNAL LOST — главное меню */
+:root{--red:#c1121f;--hot:#ff3b30;--txt:#b8bcc2;--dim:#7d838b;--sl:env(safe-area-inset-left,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#040405;color:var(--txt);font-family:"Courier New",ui-monospace,monospace;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+#bg{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;image-rendering:pixelated;z-index:0}
+.fx{position:fixed;inset:0;pointer-events:none;z-index:1}
+.vignette{background:radial-gradient(ellipse at 62% 46%,transparent 30%,rgba(0,0,0,.88) 100%)}
+.scan{background:repeating-linear-gradient(0deg,rgba(0,0,0,.2) 0 1px,transparent 1px 3px);opacity:.45}
+
+#app{position:relative;z-index:2;height:100%;height:100dvh;display:flex;flex-direction:column;padding:calc(var(--st) + 3vh) 5vw calc(var(--sb) + 3vh) calc(var(--sl) + 6vw)}
+.logo{flex:none;margin-bottom:3vh}
+h1{margin:0;font-size:clamp(30px,min(9vw,15vh),84px);line-height:1;letter-spacing:.12em;color:#c9ccd1;position:relative;animation:flick 7s infinite}
+h1 span{color:var(--red)}
+.glitch::before,.glitch::after{content:attr(data-text);position:absolute;inset:0;clip-path:inset(0 0 100% 0)}
+.glitch::before{color:#ff2b2b;animation:gl1 4.3s infinite steps(1)}
+.glitch::after{color:#38d6ff;animation:gl2 5.1s infinite steps(1)}
+.sub{display:flex;align-items:center;gap:.7em;margin:.9em 0 0;font-size:clamp(10px,min(1.9vw,3vh),16px);letter-spacing:.3em;color:var(--dim)}
+.led{width:.8em;height:.8em;border-radius:50%;background:var(--hot);box-shadow:0 0 8px var(--hot);animation:led 1.7s infinite}
+.led+.led{animation-delay:.6s;margin-left:-.3em}
+@keyframes led{0%,55%{opacity:1}60%,100%{opacity:.15}}
+@keyframes flick{0%,40%,44%,100%{opacity:1}41%{opacity:.5}42%{opacity:1}43%{opacity:.7}}
+@keyframes gl1{0%,92%,97%,100%{clip-path:inset(0 0 100% 0);transform:none}93%{clip-path:inset(20% 0 55% 0);transform:translate(-5px)}95%{clip-path:inset(60% 0 15% 0);transform:translate(4px)}}
+@keyframes gl2{0%,88%,93%,100%{clip-path:inset(0 0 100% 0);transform:none}89%{clip-path:inset(45% 0 30% 0);transform:translate(5px)}91%{clip-path:inset(10% 0 70% 0);transform:translate(-4px)}}
+
+.stage{position:relative;flex:1;min-height:0}
+.panel{position:absolute;left:0;top:0;width:min(430px,100%);max-height:100%;overflow-y:auto;overflow-x:hidden;padding:8px 24px 8px 8px;opacity:0;visibility:hidden;transform:translateX(-16px);transition:opacity .35s,transform .35s,visibility 0s .35s}
+.panel.active{opacity:1;visibility:visible;transform:none;transition:opacity .35s,transform .35s}
+
+button{display:flex;align-items:center;font:inherit;color:var(--txt);text-transform:uppercase;letter-spacing:.2em;cursor:pointer;background:rgba(8,8,9,.84);border:1px solid #1d1d20;border-left:3px solid #4a0d12;min-height:clamp(40px,9vh,58px);padding:0 1.2em;text-align:left;transition:background .25s,border-color .25s,color .25s,box-shadow .25s,padding .25s}
+button:active,button:focus-visible{outline:0;color:#fff;background:rgba(60,6,10,.88);border-left-color:var(--hot);box-shadow:0 0 16px rgba(255,40,40,.35);padding-left:1.6em}
+@media (hover:hover){button:hover{color:#fff;background:rgba(60,6,10,.88);border-left-color:var(--hot);box-shadow:0 0 16px rgba(255,40,40,.35);padding-left:1.6em}}
+.menu{display:flex;flex-direction:column;gap:clamp(7px,1.8vh,16px)}
+.menu button{width:100%;font-size:clamp(13px,2.5vh,19px)}
+
+.card{background:rgba(6,6,7,.86);border:1px solid #1d1d20;border-left:3px solid var(--red);padding:1.1em 1.2em}
+h2{margin:0 0 1em;font-size:clamp(15px,3vh,22px);font-weight:400;letter-spacing:.25em;text-transform:uppercase;color:#c9ccd1}
+p{margin:0 0 1.2em;line-height:1.6;font-size:clamp(13px,2.4vh,17px)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:1em;margin-bottom:.9em;font-size:clamp(13px,2.4vh,17px);text-transform:uppercase;letter-spacing:.15em}
+.seg{display:flex;gap:6px}
+.seg button,#sound{min-width:72px;justify-content:center;text-align:center;padding:0 .8em}
+button.on{border-left-color:var(--hot);color:#fff;background:rgba(80,8,12,.88)}
+input[type=range]{width:100%;height:44px;margin:0 0 .6em;accent-color:var(--hot)}
+input[type=range]:disabled{opacity:.4}
+.card>button{width:100%;margin-top:.4em}
+
+#rotate{display:none;position:fixed;inset:0;z-index:9;align-items:center;justify-content:center;text-align:center;padding:2em;background:#040405;letter-spacing:.2em;text-transform:uppercase}
+@media (orientation:portrait){#rotate{display:flex}}
