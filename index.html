@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#040405">
+<title>SIGNAL LOST</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="bg"></canvas>
+<div class="fx vignette"></div>
+<div class="fx scan"></div>
+
+<main id="app">
+  <header class="logo">
+    <h1 class="glitch" data-text="SIGNAL LOST">SIGNAL <span>LOST</span></h1>
+    <p class="sub"><i class="led"></i><i class="led"></i>SECTOR 09 // CONNECTION LOST</p>
+  </header>
+
+  <div class="stage">
+    <section class="panel active" id="panel-menu">
+      <nav class="menu">
+        <button data-action="new" data-i18n="menu.new"></button>
+        <button data-action="continue" data-i18n="menu.continue"></button>
+        <button data-action="settings" data-i18n="menu.settings"></button>
+        <button data-action="credits" data-i18n="menu.credits"></button>
+        <button data-action="exit" data-i18n="menu.exit"></button>
+      </nav>
+    </section>
+
+    <section class="panel" id="panel-settings" aria-hidden="true">
+      <div class="card">
+        <h2 data-i18n="set.title"></h2>
+        <div class="row"><span data-i18n="set.lang"></span>
+          <div class="seg"><button data-lang="ru">RU</button><button data-lang="en">EN</button></div></div>
+        <div class="row"><span data-i18n="set.sound"></span><button id="sound"></button></div>
+        <div class="row"><span data-i18n="set.volume"></span><b id="volume-val"></b></div>
+        <input id="volume" type="range" min="0" max="100" step="5" aria-label="volume">
+        <button data-action="back" data-i18n="back"></button>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-info" aria-hidden="true">
+      <div class="card">
+        <h2 id="info-title"></h2>
+        <p id="info-text"></p>
+        <button data-action="back" data-i18n="back"></button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="rotate" data-i18n="rotate"></div>
+
+<script src="js/localization.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/menu.js"></script>
+<script src="js/background.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
