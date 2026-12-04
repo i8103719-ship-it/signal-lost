@@ -215,3 +215,279 @@
     transform: none;
   }
 }
+
+/* =====================================================================
+   Этап 2.5.1: пауза
+   Разметку создаёт js/game/pause.js:
+     <button id="sl-pause-btn" class="sl-pause-btn">…PAUSE</button>        — правый верхний угол
+     <div id="sl-pause" class="sl-pause"><div class="sl-pause__card">…     — затемнённая панель
+   Состояние: класс .is-on (ставит pause.js по состоянию SL.game).
+   z-index: канвас (5) < джойстик (6) < кнопка PAUSE (7) < панель (8) < #rotate (9).
+   Глобальные button-стили из style.css (рамка, padding при hover/active) перекрываются
+   селекторами button.класс[:состояние]. */
+
+.sl-pause-btn,
+.sl-pause {
+  --slp-red: 193 18 31;                     /* #c1121f — как --red в style.css */
+  --slp-dark: 74 13 18;                     /* #4a0d12 — тёмно-красный */
+  --slp-hot: 255 59 48;                     /* #ff3b30 — как --hot в style.css */
+  --slp-gap: clamp(10px, 2.6vmin, 24px);
+}
+
+/* ---------- кнопка PAUSE ---------- */
+button.sl-pause-btn {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--slp-gap));
+  right: calc(env(safe-area-inset-right, 0px) + var(--slp-gap));
+  z-index: 7;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .75em;
+  min-width: 44px;
+  min-height: 44px;
+  height: clamp(44px, 11vmin, 54px);
+  margin: 0;
+  padding: 0 clamp(10px, 2.4vmin, 16px);
+  font: 700 clamp(11px, 2.6vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgb(224 180 176);
+  background: rgb(10 2 3 / .82);
+  border: 2px solid rgb(var(--slp-red) / .9);
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .6);
+  text-shadow: 1px 1px 0 #000;
+
+  /* вне игры и на паузе: не видна, касания проходят сквозь */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s, background .12s steps(2), border-color .12s steps(2), color .12s steps(2);
+}
+button.sl-pause-btn.is-on {
+  opacity: .85;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s steps(4), visibility 0s, background .12s steps(2), border-color .12s steps(2), color .12s steps(2);
+}
+button.sl-pause-btn:focus-visible,
+button.sl-pause-btn:active {
+  opacity: 1;
+  color: #fff;
+  background: rgb(var(--slp-dark) / .95);
+  border-color: rgb(var(--slp-hot));
+  padding: 0 clamp(10px, 2.4vmin, 16px);
+  outline: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 14px rgb(var(--slp-hot) / .45);
+}
+button.sl-pause-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 #000, 0 0 14px rgb(var(--slp-hot) / .45);
+}
+@media (hover: hover) {
+  button.sl-pause-btn:hover {
+    opacity: 1;
+    color: #fff;
+    background: rgb(var(--slp-dark) / .95);
+    border-color: rgb(var(--slp-hot));
+    padding: 0 clamp(10px, 2.4vmin, 16px);
+    box-shadow: 3px 3px 0 #000, 0 0 14px rgb(var(--slp-hot) / .45);
+  }
+}
+
+/* значок паузы: две пиксельные полосы */
+.sl-pause-btn__icon {
+  flex: none;
+  width: 12px;
+  height: 14px;
+  background: linear-gradient(90deg, rgb(var(--slp-hot)) 0 34%, transparent 34% 66%, rgb(var(--slp-hot)) 66% 100%);
+  image-rendering: pixelated;
+}
+.sl-pause-btn__label {
+  display: block;
+  margin-right: -.22em;                     /* компенсирует letter-spacing после последней буквы */
+}
+
+/* ---------- панель паузы ---------- */
+.sl-pause {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 12px)
+    calc(env(safe-area-inset-right, 0px) + 12px)
+    calc(env(safe-area-inset-bottom, 0px) + 12px)
+    calc(env(safe-area-inset-left, 0px) + 12px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / .35) 0 2px, transparent 2px 4px),   /* пиксельные строки */
+    radial-gradient(ellipse at 50% 50%, rgb(var(--slp-dark) / .35) 0%, rgb(0 0 0 / 0) 60%),
+    rgb(0 0 0 / .8);
+
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity .2s steps(5), visibility 0s linear .2s;
+}
+.sl-pause.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s steps(5), visibility 0s;
+}
+
+.sl-pause__card {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 2.6vmin, 18px);
+  width: min(86vw, 380px);
+  max-height: 100%;
+  padding: clamp(14px, 4vmin, 28px);
+  text-align: center;
+  background: #000;
+  border: 2px solid rgb(var(--slp-red));
+  border-radius: 0;
+  /* ступенчатая «пиксельная» рамка и жёсткая тень */
+  box-shadow:
+    0 0 0 2px #000,
+    0 0 0 4px rgb(var(--slp-dark)),
+    6px 6px 0 4px #000,
+    0 0 40px rgb(var(--slp-red) / .25);
+}
+/* угловые «болты» */
+.sl-pause__card::before,
+.sl-pause__card::after {
+  content: "";
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  background: rgb(var(--slp-red));
+  box-shadow: 0 0 0 2px #000;
+}
+.sl-pause__card::before { left: -7px; top: -7px; }
+.sl-pause__card::after  { right: -7px; bottom: -7px; }
+
+.sl-pause__title {
+  font: 700 clamp(22px, 7vmin, 38px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .3em;
+  text-indent: .3em;                        /* компенсирует letter-spacing, чтобы текст стоял по центру */
+  text-transform: uppercase;
+  color: rgb(var(--slp-hot));
+  text-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--slp-red) / .6);
+}
+
+.sl-pause__sub {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .8em;
+  font: 400 clamp(9px, 2.2vmin, 12px)/1.2 "Courier New", ui-monospace, monospace;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  color: rgb(125 131 139);                  /* --dim из style.css */
+}
+.sl-pause__sub::before {                    /* мигающий квадратный индикатор */
+  content: "";
+  flex: none;
+  width: .8em;
+  height: .8em;
+  background: rgb(var(--slp-hot));
+  box-shadow: 0 0 6px rgb(var(--slp-hot) / .8);
+  animation: sl-pause-blink 1.2s steps(1) infinite;
+}
+@keyframes sl-pause-blink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: .15; }
+}
+
+.sl-pause__line {
+  height: 2px;
+  background: repeating-linear-gradient(90deg, rgb(var(--slp-dark)) 0 6px, transparent 6px 10px);
+}
+
+/* ---------- кнопка RESUME ---------- */
+button.sl-pause__resume {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: clamp(46px, 12vh, 58px);
+  margin: 0;
+  padding: 0 1em;
+  font: 700 clamp(14px, 3.4vmin, 20px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .3em;
+  text-indent: .3em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgb(255 214 208);
+  background: rgb(var(--slp-dark));
+  border: 2px solid rgb(var(--slp-red));
+  border-radius: 0;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .5);
+  text-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .06s steps(2), background .12s steps(2), border-color .12s steps(2), box-shadow .06s steps(2);
+}
+button.sl-pause__resume:focus-visible,
+button.sl-pause__resume:active {
+  color: #fff;
+  background: rgb(var(--slp-red));
+  border-color: rgb(var(--slp-hot));
+  padding: 0 1em;
+  outline: 0;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .5);
+}
+button.sl-pause__resume:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .5);
+}
+@media (hover: hover) {
+  button.sl-pause__resume:hover {
+    color: #fff;
+    background: rgb(var(--slp-red));
+    border-color: rgb(var(--slp-hot));
+    padding: 0 1em;
+    box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .5);
+  }
+}
+
+/* подсказка про Escape — только там, где есть мышь и клавиатура */
+.sl-pause__hint {
+  display: none;
+  font: 400 clamp(9px, 2.2vmin, 12px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .25em;
+  color: rgb(125 131 139);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sl-pause__hint { display: block; }
+}
+
+/* ---------- уменьшенная анимация ---------- */
+@media (prefers-reduced-motion: reduce) {
+  .sl-pause__sub::before { animation: none; }
+  button.sl-pause-btn,
+  button.sl-pause-btn.is-on,
+  .sl-pause,
+  .sl-pause.is-on,
+  button.sl-pause__resume { transition: none; }
+}
