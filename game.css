@@ -471,6 +471,56 @@ button.sl-pause__resume:active {
   }
 }
 
+/* ---------- кнопка MAIN MENU (этап 2.5.2) ----------
+   Вторичная кнопка под RESUME: та же геометрия, но без заливки, чтобы RESUME оставалась главной.
+   Правила RESUME не затронуты. */
+button.sl-pause__menu {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: clamp(46px, 12vh, 58px);
+  margin: 0;
+  padding: 0 1em;
+  font: 700 clamp(13px, 3vmin, 18px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .3em;
+  text-indent: .3em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgb(184 188 194);                  /* --txt из style.css */
+  background: rgb(0 0 0);
+  border: 2px solid rgb(var(--slp-dark));
+  border-radius: 0;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .5);
+  text-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform .06s steps(2), background .12s steps(2), border-color .12s steps(2), box-shadow .06s steps(2);
+}
+button.sl-pause__menu:focus-visible,
+button.sl-pause__menu:active {
+  color: #fff;
+  background: rgb(var(--slp-dark) / .9);
+  border-color: rgb(var(--slp-hot));
+  padding: 0 1em;
+  outline: 0;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .4);
+}
+button.sl-pause__menu:active {
+  transform: translate(3px, 3px);
+  box-shadow: 1px 1px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .4);
+}
+@media (hover: hover) {
+  button.sl-pause__menu:hover {
+    color: #fff;
+    background: rgb(var(--slp-dark) / .9);
+    border-color: rgb(var(--slp-hot));
+    padding: 0 1em;
+    box-shadow: 4px 4px 0 #000, inset 0 0 0 2px rgb(0 0 0 / .35), 0 0 18px rgb(var(--slp-hot) / .4);
+  }
+}
+
 /* подсказка про Escape — только там, где есть мышь и клавиатура */
 .sl-pause__hint {
   display: none;
@@ -489,5 +539,6 @@ button.sl-pause__resume:active {
   button.sl-pause-btn.is-on,
   .sl-pause,
   .sl-pause.is-on,
-  button.sl-pause__resume { transition: none; }
+  button.sl-pause__resume,
+  button.sl-pause__menu { transition: none; }
 }
