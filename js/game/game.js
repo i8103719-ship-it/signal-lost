@@ -5,6 +5,7 @@
 // Интерфейс паузы (кнопка PAUSE и панель) — js/game/pause.js, он только читает состояние отсюда.
 // Этап 2.5.2: stop() полностью очищает игру (цикл, Canvas, игрок, камера, ввод) — после него возможен новый start().
 // Этап 3.1: при паузе игра просит SL.save сделать автосохранение (сохранять в stop() нельзя: игрок там сбрасывается).
+// Этап 3.2: система взаимодействия (js/game/interact.js) — update и draw в цикле, sync вместе с интерфейсом паузы.
 
 (function () {
   'use strict';
@@ -201,6 +202,10 @@
 
     window.SL.player.update(dt);
     followCamera(dt);
+
+    // Этап 3.2: ближайший объект для взаимодействия ищется после движения игрока (ошибки гасятся внутри модуля).
+    var interact = window.SL.interact;
+    if (interact && typeof interact.update === 'function') interact.update(dt);
   }
 
   function render() {
@@ -226,6 +231,9 @@
 
     window.SL.world.draw(ctx, cam);
     window.SL.player.draw(ctx, cam);
+
+    var interact = window.SL.interact;
+    if (interact && typeof interact.draw === 'function') interact.draw(ctx, cam);
   }
 
   function frame(ts, token) {
@@ -261,6 +269,16 @@
         P.sync();
       } catch (err) {
         console.error('[SL.game] Ошибка интерфейса паузы:', err);
+      }
+    }
+
+    // Этап 3.2: кнопка взаимодействия показывается и скрывается вместе с игрой (start / stop / pause / resume).
+    var I = window.SL.interact;
+    if (I && typeof I.sync === 'function') {
+      try {
+        I.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка интерфейса взаимодействия:', err);
       }
     }
   }
