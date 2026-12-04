@@ -72,16 +72,21 @@
     if (S.background && S.background.stop) S.background.stop();   // фон не крутится под игрой
   }
 
+  // Выход из игры в главное меню (этап 2.5.2). Вызывается кнопкой MAIN MENU из pause.js.
+  // Повторные вызовы безопасны: после первого playing === false.
   function exitGame() {
     if (!playing) return;
     playing = false;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    // Игра, Canvas, джойстик и интерфейс паузы останавливаются и убираются внутри SL.game.stop().
     try { S.game.stop(); } catch (err) { console.error('[SL.menu] Ошибка остановки игры:', err); }
-    setMenuVisible(true);
-    if (S.background && S.background.start) S.background.start();
+    setMenuVisible(true);                                          // логотип, панели, фон, эффекты
+    if (S.background && S.background.start) S.background.start();  // фон снова анимируется (повторный start() безопасен)
     show('panel-menu');
   }
 
   S.menu = {
+    exitToMenu: exitGame,
     init() {
       document.addEventListener('click', e => {
         const b = e.target.closest('[data-action]');
@@ -97,7 +102,7 @@
         if (e.key !== 'Escape') return;
         if (playing) {
           // Во время игры Escape ставит игру на паузу и снимает с неё (этап 2.5.1).
-          // exitGame() сохранена для будущего выхода в меню из панели паузы — отдельная задача.
+          // Выход в меню — кнопка MAIN MENU на панели паузы (SL.menu.exitToMenu).
           if (e.repeat) return;
           if (S.game && typeof S.game.togglePause === 'function') S.game.togglePause();
           else exitGame();
