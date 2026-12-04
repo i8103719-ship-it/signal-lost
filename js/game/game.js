@@ -3,6 +3,7 @@
 // Управляется через SL.game.start() / SL.game.stop().
 // Этап 2.5.1: пауза — SL.game.pause() / resume() / togglePause() / isPaused().
 // Интерфейс паузы (кнопка PAUSE и панель) — js/game/pause.js, он только читает состояние отсюда.
+// Этап 2.5.2: stop() полностью очищает игру (цикл, Canvas, игрок, камера, ввод) — после него возможен новый start().
 
 (function () {
   'use strict';
@@ -70,6 +71,17 @@
     if (state.canvas && state.canvas.parentNode) {
       state.canvas.parentNode.removeChild(state.canvas);
     }
+  }
+
+  // Полное удаление холста: из DOM и из памяти. Нулевой размер сразу освобождает буфер пикселей (важно на Android).
+  function destroyCanvas() {
+    detachCanvas();
+    if (state.canvas) {
+      state.canvas.width = 0;
+      state.canvas.height = 0;
+    }
+    state.canvas = null;
+    state.ctx = null;
   }
 
   // ---- Размер и масштаб ----
@@ -336,8 +348,15 @@
         input.autoUpdate = state.inputAutoPrev;   // вернуть прежний режим ввода
       }
 
-      detachCanvas();
+      // Этап 2.5.2: полная очистка. Canvas убирается из DOM и освобождается (следующий start() создаст новый),
+      // игрок и камера возвращаются в исходное состояние — новая игра не наследует старую.
+      destroyCanvas();
       state.lastTime = 0;
+      state.camera.x = 0;
+      state.camera.y = 0;
+      var player = window.SL.player;
+      if (player && typeof player.reset === 'function') player.reset();
+
       syncPauseUi();
     },
 
