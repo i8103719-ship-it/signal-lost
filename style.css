@@ -42,6 +42,9 @@ button.on{border-left-color:var(--hot);color:#fff;background:rgba(80,8,12,.88)}
 input[type=range]{width:100%;height:44px;margin:0 0 .6em;accent-color:var(--hot)}
 input[type=range]:disabled{opacity:.4}
 .card>button{width:100%;margin-top:.4em}
+/* Этап 3.1: CONTINUE без сохранения — приглушена и не подсвечивается (клик показывает сообщение) */
+.menu button.is-disabled,.menu button.is-disabled:hover,.menu button.is-disabled:active,.menu button.is-disabled:focus-visible{opacity:.4;color:#6a6a70;background:rgba(8,8,9,.84);border-left-color:#2a1215;box-shadow:none;padding-left:1.2em;cursor:not-allowed}
+
 
 #rotate{display:none;position:fixed;inset:0;z-index:9;align-items:center;justify-content:center;text-align:center;padding:2em;background:#040405;letter-spacing:.2em;text-transform:uppercase}
 @media (orientation:portrait){#rotate{display:flex}}
