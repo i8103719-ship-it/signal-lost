@@ -542,3 +542,235 @@ button.sl-pause__menu:active {
   button.sl-pause__resume,
   button.sl-pause__menu { transition: none; }
 }
+
+/* =====================================================================
+   Этап 3.2 — взаимодействие с объектами (js/game/interact.js)
+
+   <div id="sl-interact" class="sl-interact">
+     <div class="sl-interact__hint"><span class="sl-interact__hint-text">…</span></div>   — название действия
+     <button class="sl-interact__btn"><span class="sl-interact__icon"></span></button>   — кнопка (правый нижний угол)
+   </div>
+   <div class="sl-interact-toast">…</div>                                                — короткое сообщение сверху
+
+   Состояния кнопки: по умолчанию приглушена (рядом нет объекта), .is-ready — объект рядом,
+   .is-pressed — палец на кнопке, .is-pulse — действие выполнено.
+   Контейнер .is-on виден только пока игра идёт и не на паузе.
+   z-index: канвас (5) < взаимодействие (6) = джойстик (6, слева) < PAUSE (7) < панель паузы (8) < #rotate (9).
+   Глобальные button-стили из style.css (рамка, padding, фон) перекрываются явно, в том числе для :hover / :active.
+   ===================================================================== */
+
+.sl-interact {
+  --sli-red: 193 18 31;
+  --sli-hot: 255 59 48;
+  --sli-size: clamp(76px, 19vmin, 124px);   /* телефон в горизонтали ≈ 76px, планшет до 124px */
+  --sli-gap: clamp(18px, 4vmin, 40px);      /* отступ от края — как у джойстика */
+
+  position: fixed;
+  right: calc(env(safe-area-inset-right, 0px) + var(--sli-gap));
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--sli-gap));
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vmin, 16px);
+  max-width: calc(100vw - 2 * var(--sli-gap));
+  pointer-events: none;                     /* касания принимает только сама кнопка */
+
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+}
+.sl-interact.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .2s steps(4), visibility 0s;
+}
+
+/* ---------- подсказка ---------- */
+.sl-interact__hint {
+  min-width: 0;
+  max-width: min(46vw, 340px);
+  padding: .65em .95em;
+  font: 700 clamp(11px, 2.6vmin, 14px)/1.2 "Courier New", ui-monospace, monospace;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: rgb(224 180 176);
+  text-shadow: 1px 1px 0 #000;
+  background: rgb(10 2 3 / .82);
+  border: 1px solid rgb(var(--sli-red) / .5);
+  border-left: 3px solid rgb(var(--sli-hot));
+  box-shadow: 3px 3px 0 #000;
+  pointer-events: none;
+
+  opacity: 0;
+  transform: translateX(12px);
+  transition: opacity .18s steps(3), transform .18s steps(3);
+}
+.sl-interact__hint.is-show {
+  opacity: 1;
+  transform: none;
+}
+.sl-interact__hint-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- кнопка ---------- */
+.sl-interact__btn {
+  --sli-bc: var(--sli-red);                 /* цвет рамки (rgb-тройка) */
+  --sli-bgc: rgb(10 2 3 / .72);
+  --sli-glow: 0 0 0 rgb(0 0 0 / 0);
+  --sli-ic: 125 131 139;                    /* цвет значка */
+}
+button.sl-interact__btn,
+button.sl-interact__btn:hover,
+button.sl-interact__btn:active,
+button.sl-interact__btn:focus-visible {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sli-size);
+  height: var(--sli-size);
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 2px solid rgb(var(--sli-bc) / .55);
+  border-radius: 50%;
+  outline: 0;
+  color: rgb(var(--sli-ic));
+  background: var(--sli-bgc);
+  box-shadow: 3px 3px 0 #000, var(--sli-glow);
+  pointer-events: auto;
+
+  opacity: .45;                             /* объекта рядом нет */
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .15s steps(3), border-color .12s steps(2), background .12s steps(2), transform .08s steps(2);
+}
+.sl-interact__btn.is-ready {
+  --sli-bc: var(--sli-hot);
+  --sli-bgc: rgb(74 13 18 / .9);
+  --sli-glow: 0 0 18px rgb(var(--sli-hot) / .45);
+  --sli-ic: 255 214 208;
+}
+button.sl-interact__btn.is-ready,
+button.sl-interact__btn.is-ready:hover,
+button.sl-interact__btn.is-ready:active,
+button.sl-interact__btn.is-ready:focus-visible {
+  opacity: 1;
+  border-color: rgb(var(--sli-bc));
+}
+button.sl-interact__btn.is-pressed,
+button.sl-interact__btn.is-pressed:hover,
+button.sl-interact__btn.is-pressed:active {
+  --sli-bgc: rgb(140 16 26 / .95);
+  transform: translate(2px, 2px) scale(.96);
+  box-shadow: 1px 1px 0 #000, var(--sli-glow);
+}
+
+/* значок: ромб с точкой, рисуется на CSS */
+.sl-interact__icon {
+  position: relative;
+  display: block;
+  width: 34%;
+  height: 34%;
+  pointer-events: none;
+}
+.sl-interact__icon::before,
+.sl-interact__icon::after {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+}
+.sl-interact__icon::before {                /* ромб */
+  inset: 0;
+  border: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+.sl-interact__icon::after {                 /* точка по центру */
+  left: 50%;
+  top: 50%;
+  width: 22%;
+  height: 22%;
+  margin: -11% 0 0 -11%;
+  background: currentColor;
+}
+
+/* пульсирующее кольцо вокруг готовой кнопки */
+.sl-interact__btn::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border: 1px solid rgb(var(--sli-hot) / .6);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.sl-interact__btn.is-ready::after {
+  animation: sl-interact-ping 1.8s ease-out infinite;
+}
+@keyframes sl-interact-ping {
+  0%   { transform: scale(.94); opacity: .8; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+
+/* вспышка при выполненном действии */
+.sl-interact__btn.is-pulse {
+  animation: sl-interact-pulse .32s steps(4) 1;
+}
+@keyframes sl-interact-pulse {
+  0%   { filter: brightness(2); }
+  100% { filter: brightness(1); }
+}
+
+/* ---------- сообщение ---------- */
+.sl-interact-toast {
+  position: fixed;
+  left: 50%;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(10px, 2.6vmin, 24px));
+  z-index: 6;
+  box-sizing: border-box;
+  max-width: min(64vw, 520px);              /* не заходит под кнопку PAUSE справа */
+  padding: .75em 1.1em;
+  font: 400 clamp(12px, 2.8vmin, 16px)/1.35 "Courier New", ui-monospace, monospace;
+  letter-spacing: .08em;
+  text-align: center;
+  color: rgb(224 220 218);
+  text-shadow: 1px 1px 0 #000;
+  background: rgb(6 6 7 / .86);
+  border: 1px solid rgb(var(--sli-red, 193 18 31) / .5);
+  border-left: 3px solid rgb(255 59 48);
+  box-shadow: 3px 3px 0 #000;
+  pointer-events: none;
+
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, -8px);
+  transition: opacity .2s steps(4), transform .2s steps(4), visibility 0s linear .2s;
+}
+.sl-interact-toast.is-show {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+  transition: opacity .2s steps(4), transform .2s steps(4), visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-interact,
+  .sl-interact.is-on,
+  .sl-interact__hint,
+  button.sl-interact__btn,
+  .sl-interact-toast,
+  .sl-interact-toast.is-show { transition: none; }
+  .sl-interact__hint { transform: none; }
+  .sl-interact__btn.is-ready::after,
+  .sl-interact__btn.is-pulse { animation: none; }
+   }
