@@ -1,6 +1,8 @@
-
- // SIGNAL LOST — игровой цикл, Canvas и камера.
- // Управляется через SL.game.start() / SL.game.stop().
+// js/game/game.js
+// SIGNAL LOST — игровой цикл, Canvas и камера.
+// Управляется через SL.game.start() / SL.game.stop().
+// Этап 2.5.1: пауза — SL.game.pause() / resume() / togglePause() / isPaused().
+// Интерфейс паузы (кнопка PAUSE и панель) — js/game/pause.js, он только читает состояние отсюда.
 
 (function () {
   'use strict';
@@ -9,282 +11,391 @@
 
   // ---- Настройки ----
   var CANVAS_ID = 'sl-game-canvas';
-  var CANVAS_Z = 5;
-  var MAX_DT = 0.05;
+  var CANVAS_Z = 5;           // выше #app (2) и .fx (1), ниже джойстика .sl-joy (6) и #rotate (9)
+  var MAX_DPR = 2;            // ограничение плотности пикселей (производительность)
+  var MAX_DT = 0.1;           // максимальный dt за кадр, сек
+  var CAMERA_SMOOTH = 8;      // скорость сглаживания камеры (больше = жёстче)
+  var ZOOM_BASE = 300;        // короткая сторона экрана (CSS px) на 1x масштаба
+  var BG_COLOR = '#000';
 
-  var canvas = null;
-  var ctx = null;
-  var running = false;
-  var paused = false;
-  var rafId = 0;
-  var token = 0;
-  var lastTime = 0;
-  var resizeHandler = null;
-  var inputAutoPrev = null;
-
-  var camera = {
-    x: 0,
-    y: 0
+  var state = {
+    canvas: null,
+    ctx: null,
+    running: false,
+    paused: false,          // игра идёт, но кадры не обновляются (этап 2.5.1)
+    rafId: 0,
+    token: 0,               // защита от дублирующихся циклов
+    lastTime: 0,
+    cssW: 0,
+    cssH: 0,
+    dpr: 1,
+    zoom: 1,
+    viewW: 0,               // размер видимой области в мировых единицах
+    viewH: 0,
+    camera: { x: 0, y: 0 }, // левый верхний угол камеры в мире
+    resizeTimers: [],
+    listenersOn: false,
+    inputAutoPrev: true     // прежнее значение SL.input.autoUpdate
   };
 
-  function syncPauseUi() {
-    if (window.SL.pause && typeof window.SL.pause.sync === 'function') {
-      window.SL.pause.sync();
+  // ---- Canvas ----
+
+  function ensureCanvas() {
+    if (state.canvas) return;
+
+    var c = document.createElement('canvas');
+    c.id = CANVAS_ID;
+    var s = c.style;
+    s.position = 'fixed';
+    s.left = '0';
+    s.top = '0';
+    s.zIndex = String(CANVAS_Z);
+    s.background = BG_COLOR;
+    s.display = 'block';
+    s.pointerEvents = 'none';   // касания уходят джойстику
+    s.touchAction = 'none';
+    s.userSelect = 'none';
+    s.webkitUserSelect = 'none';
+    s.imageRendering = 'pixelated';
+
+    state.canvas = c;
+    state.ctx = c.getContext('2d');
+  }
+
+  function attachCanvas() {
+    if (!state.canvas.parentNode) document.body.appendChild(state.canvas);
+  }
+
+  function detachCanvas() {
+    if (state.canvas && state.canvas.parentNode) {
+      state.canvas.parentNode.removeChild(state.canvas);
     }
   }
+
+  // ---- Размер и масштаб ----
 
   function resize() {
-    if (!canvas) return;
+    if (!state.canvas) return;
 
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    var w = Math.max(1, Math.round(window.innerWidth));
+    var h = Math.max(1, Math.round(window.innerHeight));
+    var dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
 
-    canvas.width = Math.floor(window.innerWidth * dpr);
-    canvas.height = Math.floor(window.innerHeight * dpr);
+    state.cssW = w;
+    state.cssH = h;
+    state.dpr = dpr;
 
-    canvas.style.width = '100%';
-    canvas.style.height = '100%';
+    state.canvas.style.width = w + 'px';
+    state.canvas.style.height = h + 'px';
+    state.canvas.width = Math.round(w * dpr);
+    state.canvas.height = Math.round(h * dpr);
 
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Целочисленный зум сохраняет чёткость пиксель-арта.
+    state.zoom = Math.max(1, Math.round(Math.min(w, h) / ZOOM_BASE));
+    state.viewW = w / state.zoom;
+    state.viewH = h / state.zoom;
+
+    // Пересчитать камеру под новые размеры.
+    var p = clampCamera(state.camera.x, state.camera.y);
+    state.camera.x = p.x;
+    state.camera.y = p.y;
+
+    // Смена размера очищает холст. Во время паузы цикла нет — перерисовываем замороженный кадр сами.
+    if (state.running && state.paused) {
+      try {
+        render();
+      } catch (err) {
+        console.error('[SL.game] Ошибка перерисовки на паузе:', err);
+      }
+    }
   }
 
+  function scheduleResize() {
+    resize();
+    // После смены ориентации размеры окна на мобильных обновляются с задержкой.
+    clearResizeTimers();
+    state.resizeTimers.push(setTimeout(resize, 120));
+    state.resizeTimers.push(setTimeout(resize, 350));
+  }
+
+  function clearResizeTimers() {
+    for (var i = 0; i < state.resizeTimers.length; i++) clearTimeout(state.resizeTimers[i]);
+    state.resizeTimers.length = 0;
+  }
+
+  function onVisibilityChange() {
+    // Сбросить время, чтобы после возврата на вкладку не было скачка dt.
+    state.lastTime = 0;
+  }
+
+  function addListeners() {
+    if (state.listenersOn) return;
+    window.addEventListener('resize', scheduleResize);
+    window.addEventListener('orientationchange', scheduleResize);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    state.listenersOn = true;
+  }
+
+  function removeListeners() {
+    if (!state.listenersOn) return;
+    window.removeEventListener('resize', scheduleResize);
+    window.removeEventListener('orientationchange', scheduleResize);
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+    state.listenersOn = false;
+    clearResizeTimers();
+  }
+
+  // ---- Камера ----
+
+  // Ограничение камеры размерами карты. Если карта меньше экрана — центрируем.
+  function clampCamera(x, y) {
+    var world = window.SL.world;
+    var maxX = world.width - state.viewW;
+    var maxY = world.height - state.viewH;
+
+    return {
+      x: maxX <= 0 ? maxX / 2 : Math.min(Math.max(x, 0), maxX),
+      y: maxY <= 0 ? maxY / 2 : Math.min(Math.max(y, 0), maxY)
+    };
+  }
+
+  function cameraTarget() {
+    var p = window.SL.player;
+    return clampCamera(p.x - state.viewW / 2, p.y - state.viewH / 2);
+  }
+
+  function snapCamera() {
+    var t = cameraTarget();
+    state.camera.x = t.x;
+    state.camera.y = t.y;
+  }
+
+  function followCamera(dt) {
+    var t = cameraTarget();
+    // Сглаживание, не зависящее от частоты кадров.
+    var k = 1 - Math.exp(-CAMERA_SMOOTH * dt);
+    state.camera.x += (t.x - state.camera.x) * k;
+    state.camera.y += (t.y - state.camera.y) * k;
+  }
+
+  // ---- Обновление и отрисовка ----
+
   function update(dt) {
-    var S = window.SL;
+    var input = window.SL.input;
+    // Собственный цикл input.js отключён на время игры: сглаживание ввода считаем здесь,
+    // один раз за кадр, перед движением персонажа.
+    if (input && typeof input.update === 'function') input.update(dt);
 
-    if (S.input && typeof S.input.update === 'function') {
-      S.input.update(dt);
-    }
-
-    if (S.player && typeof S.player.update === 'function') {
-      S.player.update(dt);
-    }
-
-    if (S.player && typeof S.player.followCamera === 'function') {
-      S.player.followCamera(camera);
-    }
+    window.SL.player.update(dt);
+    followCamera(dt);
   }
 
   function render() {
-    if (!ctx || !canvas) return;
+    var ctx = state.ctx;
+    var canvas = state.canvas;
 
-    var S = window.SL;
+    // Очистка всего холста (в т.ч. за пределами карты).
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = BG_COLOR;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    // Масштаб: плотность пикселей * зум. Размер холста сбрасывает состояние контекста,
+    // поэтому сглаживание отключаем каждый кадр.
+    var scale = state.dpr * state.zoom;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    ctx.imageSmoothingEnabled = false;
 
-    if (S.world && typeof S.world.render === 'function') {
-      S.world.render(ctx, camera);
-    }
+    // Камера, округлённая до целых — карта и персонаж не «дрожат».
+    var cam = {
+      x: Math.round(state.camera.x),
+      y: Math.round(state.camera.y)
+    };
 
-    if (S.player && typeof S.player.render === 'function') {
-      S.player.render(ctx, camera);
-    }
+    window.SL.world.draw(ctx, cam);
+    window.SL.player.draw(ctx, cam);
   }
 
-  function frame(ts, currentToken) {
-    if (
-      currentToken !== token ||
-      !running ||
-      paused
-    ) {
-      return;
-    }
+  function frame(ts, token) {
+    // Устаревший или остановленный цикл сам завершается.
+    if (token !== state.token || !state.running || state.paused) return;
 
-    if (!lastTime) lastTime = ts;
-
-    var dt = Math.min((ts - lastTime) / 1000, MAX_DT);
-    lastTime = ts;
+    var dt = state.lastTime ? (ts - state.lastTime) / 1000 : 0;
+    state.lastTime = ts;
+    if (dt > MAX_DT) dt = MAX_DT;
+    if (dt < 0) dt = 0;
 
     try {
       update(dt);
       render();
-    } catch (error) {
-      console.error('[SIGNAL LOST] Game loop error:', error);
+    } catch (err) {
+      console.error('[SL.game] Ошибка в игровом цикле:', err);
       api.stop();
       return;
     }
 
-    rafId = requestAnimationFrame(function (nextTs) {
-      frame(nextTs, currentToken);
+    state.rafId = requestAnimationFrame(function (t) {
+      frame(t, token);
     });
   }
 
+  // ---- Пауза ----
+
+  // Сообщить интерфейсу паузы (кнопка и панель) о смене состояния.
+  function syncPauseUi() {
+    var P = window.SL.pause;
+    if (P && typeof P.sync === 'function') {
+      try {
+        P.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка интерфейса паузы:', err);
+      }
+    }
+  }
+
+  // Запланировать следующий кадр. Единственное место, где цикл (пере)запускается после паузы.
   function scheduleFrame() {
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
+    if (state.rafId) {
+      cancelAnimationFrame(state.rafId);
+      state.rafId = 0;
     }
-
-    token++;
-
-    var currentToken = token;
-
-    rafId = requestAnimationFrame(function (ts) {
-      frame(ts, currentToken);
+    state.token += 1;
+    var token = state.token;
+    state.rafId = requestAnimationFrame(function (t) {
+      frame(t, token);
     });
   }
 
-  function start() {
-    if (running) return true;
-
-    var S = window.SL;
-
-    if (!S.world || !S.player) {
-      console.error('[SIGNAL LOST] Missing world or player module.');
-      return false;
-    }
-
-    if (!canvas) {
-      canvas = document.createElement('canvas');
-      canvas.id = CANVAS_ID;
-      canvas.style.position = 'fixed';
-      canvas.style.inset = '0';
-      canvas.style.zIndex = String(CANVAS_Z);
-      canvas.style.pointerEvents = 'none';
-
-      document.body.appendChild(canvas);
-      ctx = canvas.getContext('2d');
-
-      if (!ctx) {
-        canvas.remove();
-        canvas = null;
-        return false;
-      }
-    }
-
-    resize();
-
-    if (!resizeHandler) {
-      resizeHandler = resize;
-      window.addEventListener('resize', resizeHandler);
-    }
-
-    if (S.input) {
-      if ('autoUpdate' in S.input) {
-        inputAutoPrev = S.input.autoUpdate;
-        S.input.autoUpdate = false;
-      }
-
-      if (typeof S.input.enable === 'function') {
-        S.input.enable();
-      }
-    }
-
-    if (S.player && typeof S.player.snapCamera === 'function') {
-      S.player.snapCamera(camera);
-    }
-
-    running = true;
-    paused = false;
-    lastTime = 0;
-
-    scheduleFrame();
-    syncPauseUi();
-
-    return true;
-  }
-
-  function stop() {
-    running = false;
-    paused = false;
-
-    token++;
-
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-
-    if (resizeHandler) {
-      window.removeEventListener('resize', resizeHandler);
-      resizeHandler = null;
-    }
-
-    if (window.SL.input) {
-      if (typeof window.SL.input.disable === 'function') {
-        window.SL.input.disable();
-      }
-
-      if (inputAutoPrev !== null) {
-        window.SL.input.autoUpdate = inputAutoPrev;
-        inputAutoPrev = null;
-      }
-    }
-
-    if (canvas && canvas.parentNode) {
-      canvas.parentNode.removeChild(canvas);
-    }
-
-    canvas = null;
-    ctx = null;
-    lastTime = 0;
-
-    syncPauseUi();
-  }
-
-  function pause() {
-    if (!running || paused) return;
-
-    paused = true;
-    lastTime = 0;
-
-    token++;
-
-    if (rafId) {
-      cancelAnimationFrame(rafId);
-      rafId = 0;
-    }
-
-    if (window.SL.input && typeof window.SL.input.disable === 'function') {
-      window.SL.input.disable();
-    }
-
-    syncPauseUi();
-  }
-
-  function resume() {
-    if (!running || !paused) return;
-
-    paused = false;
-    lastTime = 0;
-
-    if (window.SL.input && typeof window.SL.input.enable === 'function') {
-      window.SL.input.enable();
-    }
-
-    scheduleFrame();
-    syncPauseUi();
-  }
-
-  function togglePause() {
-    if (!running) return;
-
-    if (paused) {
-      resume();
-    } else {
-      pause();
-    }
-  }
+  // ---- Публичный API ----
 
   var api = {
-    start: start,
-    stop: stop,
-    pause: pause,
-    resume: resume,
-    togglePause: togglePause,
+    // Запуск игры. Повторный вызов во время работы игнорируется.
+    start: function () {
+      if (state.running) return true;
+
+      var SL = window.SL;
+      if (!SL.world || !SL.player) {
+        console.error('[SL.game] Не найдены SL.world или SL.player — запуск отменён.');
+        return false;
+      }
+
+      // На случай «висящего» кадра от прежнего цикла.
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+
+      ensureCanvas();
+      attachCanvas();
+      resize();
+      addListeners();
+
+      // Игрок получает стартовую позицию при первом update(): без этого камера «прилипала» к (0, 0)
+      // и плавно ехала к игроку. update(0) только размещает игрока и сразу выходит (dt не больше 0).
+      if (typeof SL.player.update === 'function') SL.player.update(0);
+      snapCamera();
+
+      if (SL.input) {
+        // Цикл обновления ввода ведёт игра: два параллельных requestAnimationFrame не нужны.
+        state.inputAutoPrev = SL.input.autoUpdate !== false;
+        SL.input.autoUpdate = false;
+        if (typeof SL.input.enable === 'function') SL.input.enable();
+      }
+
+      state.running = true;
+      state.paused = false;
+      state.lastTime = 0;
+      state.token += 1;
+
+      var token = state.token;
+      state.rafId = requestAnimationFrame(function (t) {
+        frame(t, token);
+      });
+
+      syncPauseUi();
+      return true;
+    },
+
+    // Остановка игры: цикл, джойстик, слушатели и Canvas.
+    stop: function () {
+      var wasRunning = state.running;
+
+      state.running = false;
+      state.paused = false;
+      state.token += 1;           // делает любой запланированный кадр недействительным
+
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+
+      removeListeners();
+
+      var input = window.SL.input;
+      if (wasRunning && input) {
+        if (typeof input.disable === 'function') input.disable();
+        input.autoUpdate = state.inputAutoPrev;   // вернуть прежний режим ввода
+      }
+
+      detachCanvas();
+      state.lastTime = 0;
+      syncPauseUi();
+    },
+
+    // Пауза: цикл останавливается целиком (ни update, ни render), кадр на экране замирает.
+    // Джойстик скрывается и отключается, ввод сбрасывается. Состояние игры не теряется.
+    pause: function () {
+      if (!state.running || state.paused) return false;
+
+      state.paused = true;
+      state.token += 1;           // запланированный кадр станет недействительным
+      if (state.rafId) {
+        cancelAnimationFrame(state.rafId);
+        state.rafId = 0;
+      }
+      state.lastTime = 0;
+
+      var input = window.SL.input;
+      if (input && typeof input.disable === 'function') input.disable();   // скрыть джойстик, сбросить ввод
+
+      syncPauseUi();
+      return true;
+    },
+
+    // Продолжение с того же места: первый кадр идёт с dt = 0, поэтому скачка нет.
+    resume: function () {
+      if (!state.running || !state.paused) return false;
+
+      state.paused = false;
+      state.lastTime = 0;
+
+      var input = window.SL.input;
+      if (input && typeof input.enable === 'function') input.enable();     // autoUpdate остаётся false — ввод ведёт игра
+
+      scheduleFrame();
+      syncPauseUi();
+      return true;
+    },
+
+    togglePause: function () {
+      if (!state.running) return false;
+      return state.paused ? api.resume() : api.pause();
+    },
 
     isPaused: function () {
-      return paused;
+      return state.running && state.paused;
     },
 
     isRunning: function () {
-      return running;
+      return state.running;
     },
 
     getCanvas: function () {
-      return canvas;
+      return state.canvas;
     },
 
+    // Копия текущей камеры (для отладки и будущих систем).
     getCamera: function () {
-      return camera;
+      return { x: state.camera.x, y: state.camera.y };
     }
   };
 
