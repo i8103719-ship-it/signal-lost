@@ -1,6 +1,3 @@
-from pathlib import Path
-
-content = r"""// js/game/world.js
 // SIGNAL LOST — SECTOR 09: игровая карта (вид сверху).
 // Данные карты и отрисовка. Без персонажа и игрового цикла.
 
