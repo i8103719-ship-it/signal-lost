@@ -4,6 +4,7 @@
 // Этап 2.5.1: пауза — SL.game.pause() / resume() / togglePause() / isPaused().
 // Интерфейс паузы (кнопка PAUSE и панель) — js/game/pause.js, он только читает состояние отсюда.
 // Этап 2.5.2: stop() полностью очищает игру (цикл, Canvas, игрок, камера, ввод) — после него возможен новый start().
+// Этап 3.1: при паузе игра просит SL.save сделать автосохранение (сохранять в stop() нельзя: игрок там сбрасывается).
 
 (function () {
   'use strict';
@@ -264,6 +265,18 @@
     }
   }
 
+  // Автосохранение (этап 3.1). Ошибка сохранения не должна ломать игру.
+  function autosave(reason) {
+    var V = window.SL.save;
+    if (V && typeof V.autosave === 'function') {
+      try {
+        V.autosave(reason);
+      } catch (err) {
+        console.error('[SL.game] Ошибка автосохранения:', err);
+      }
+    }
+  }
+
   // Запланировать следующий кадр. Единственное место, где цикл (пере)запускается после паузы.
   function scheduleFrame() {
     if (state.rafId) {
@@ -377,6 +390,7 @@
       if (input && typeof input.disable === 'function') input.disable();   // скрыть джойстик, сбросить ввод
 
       syncPauseUi();
+      autosave('pause');          // этап 3.1: пауза — безопасная точка для сохранения
       return true;
     },
 
