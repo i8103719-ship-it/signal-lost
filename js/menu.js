@@ -95,8 +95,13 @@
       });
       document.addEventListener('keydown', e => {
         if (e.key !== 'Escape') return;
-        if (playing) exitGame();
-        else if (current !== 'panel-menu') show('panel-menu');
+        if (playing) {
+          // Во время игры Escape ставит игру на паузу и снимает с неё (этап 2.5.1).
+          // exitGame() сохранена для будущего выхода в меню из панели паузы — отдельная задача.
+          if (e.repeat) return;
+          if (S.game && typeof S.game.togglePause === 'function') S.game.togglePause();
+          else exitGame();
+        } else if (current !== 'panel-menu') show('panel-menu');
       });
     }
   };
