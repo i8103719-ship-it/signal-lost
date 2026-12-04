@@ -75,6 +75,18 @@
       this._placed = true;
     },
 
+    // Сброс к состоянию «до первого запуска» (этап 2.5.2). Его вызывает SL.game.stop():
+    // следующая новая игра снова начнётся на стартовой позиции, а не там, где игрок вышел в меню.
+    reset: function () {
+      this.x = 0;
+      this.y = 0;
+      this.dir = DIR.down;
+      this.frame = IDLE_FRAME;
+      this.moving = false;
+      this._animTime = 0;
+      this._placed = false;      // update() заново вызовет _spawn()
+    },
+
     // Начальная позиция: центр комнаты, при занятости — ближайшая свободная.
     _spawn: function () {
       var w = window.SL.world;
