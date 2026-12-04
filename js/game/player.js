@@ -87,6 +87,51 @@
       this._placed = false;      // update() заново вызовет _spawn()
     },
 
+    // ---- Сохранения (этап 3.1). Используются SL.save; на движение и отрисовку не влияют. ----
+
+    // Можно ли поставить игрока в (x, y): числа, внутри комнаты, хитбокс не заходит в стены и препятствия.
+    // Допуск 0.01 px: позиция вплотную к стене после записи в JSON не должна считаться «внутри» стены.
+    isPositionValid: function (x, y) {
+      if (typeof x !== 'number' || typeof y !== 'number' || !isFinite(x) || !isFinite(y)) return false;
+      var E = 0.01;
+      var w = window.SL.world;
+      if (w && w.bounds) {
+        var b = w.bounds;
+        if (x < b.x - HB.x - E || x > b.x + b.w - HB.x - HB.w + E) return false;
+        if (y < b.y - HB.y - E || y > b.y + b.h - HB.y - HB.h + E) return false;
+      }
+      var cols = getColliders();
+      var l = x + HB.x;
+      var t = y + HB.y;
+      for (var i = 0; i < cols.length; i++) {
+        var c = cols[i];
+        if (l + E < c.x + c.w && l + HB.w - E > c.x && t + E < c.y + c.h && t + HB.h - E > c.y) return false;
+      }
+      return true;
+    },
+
+    // Состояние для сохранения. null — игрок ещё не размещён в мире (сохранять нечего).
+    getState: function () {
+      if (!this._placed || !isFinite(this.x) || !isFinite(this.y)) return null;
+      return { x: this.x, y: this.y, dir: this.dir };
+    },
+
+    // Восстановить позицию и направление. false — данные некорректны, игрок не изменён.
+    setState: function (s) {
+      if (!s || typeof s !== 'object') return false;
+      var d = s.dir;
+      if (d !== DIR.up && d !== DIR.down && d !== DIR.left && d !== DIR.right) return false;
+      if (!this.isPositionValid(s.x, s.y)) return false;
+      this.x = s.x;
+      this.y = s.y;
+      this.dir = d;
+      this.frame = IDLE_FRAME;
+      this.moving = false;
+      this._animTime = 0;
+      this._placed = true;       // update() не будет ставить игрока на стартовую позицию
+      return true;
+    },
+
     // Начальная позиция: центр комнаты, при занятости — ближайшая свободная.
     _spawn: function () {
       var w = window.SL.world;
