@@ -340,6 +340,12 @@ async function mainSuite(browser, prof) {
   await frames(page, 4);
   check('У шкафчиков цель locker-main', (await target(page)) === 'locker-main');
   await tapInteract(S);
+  // Этап 3.10: закрытый шкафчик открывает экран взлома (пока только интерфейс); шкафчик остаётся закрытым.
+  check('Шкафчик: открылся экран взлома, игра на паузе', await page.evaluate(() => SL.lockpick.isOpen() && SL.game.isPaused()));
+  check('Шкафчик: до взлома остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main') && !SL.inventory.has('battery')));
+  await sleep(400);                               // пауза между срабатываниями объекта (300 мс)
+  await page.evaluate(() => SL.lockpick.unlock());   // точка подключения будущей механики взлома
+  await frames(page, 4);
   check('Шкафчик: сообщение «Замок поддался. Внутри: Батарейка»', (await toast(page)) === 'Замок поддался. Внутри: Батарейка', await toast(page));
   check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
   await frames(page, 3);
