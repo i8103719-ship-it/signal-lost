@@ -774,3 +774,41 @@ button.sl-interact__btn.is-pressed:active {
   .sl-interact__btn.is-ready::after,
   .sl-interact__btn.is-pulse { animation: none; }
    }
+
+/* =====================================================================
+   Этап 3.6 — панель инвентаря (js/game/inventory-ui.js)
+   6 слотов в левом верхнем углу. Касания не принимает (pointer-events: none).
+   z-index 6: выше канваса (5), ниже PAUSE (7) и панели паузы (8).
+   ===================================================================== */
+.sl-inv {
+  --sli-slot: clamp(26px, 6vmin, 40px);
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + clamp(10px, 2.4vmin, 22px));
+  top: calc(env(safe-area-inset-top, 0px) + clamp(10px, 2.6vmin, 24px));
+  z-index: 6;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+}
+.sl-inv.is-on { opacity: 1; visibility: visible; }
+
+.sl-inv__slot {
+  box-sizing: border-box;
+  width: var(--sli-slot);
+  height: var(--sli-slot);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(6 6 7 / .78);
+  border: 1px solid rgb(193 18 31 / .35);
+  box-shadow: 2px 2px 0 #000;
+}
+.sl-inv__slot.is-full { border-color: rgb(255 59 48 / .75); background: rgb(24 6 8 / .85); }
+.sl-inv__slot canvas {
+  width: 78%;
+  height: 78%;
+  image-rendering: pixelated;
+}
+.sl-inv.is-max .sl-inv__slot { border-color: rgb(255 59 48); }
