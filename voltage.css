@@ -1,5 +1,5 @@
 /* =====================================================================
-   Мини-игра «СТАБИЛИЗАЦИЯ НАПРЯЖЕНИЯ» — только интерфейс (js/game/voltage-ui.js).
+   Мини-игра «СТАБИЛИЗАЦИЯ НАПРЯЖЕНИЯ» — интерфейс и механика (js/game/voltage-ui.js).
 
    <div id="sl-voltage" class="sl-vt">
      <div class="sl-vt__alarm"></div>                          — красный отсвет аварийной лампы
@@ -325,8 +325,78 @@ button.sl-vt__swb.is-minus.is-down { color: rgb(var(--vt-hot)); }
   .sl-vt__sw { height: 44px; }
 }
 
+/* ---------- результат попытки: «НАПРЯЖЕНИЕ СТАБИЛИЗИРОВАНО» / «ВРЕМЯ ВЫШЛО» ---------- */
+.sl-vt__result {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  background: rgb(0 0 0 / .72);
+  touch-action: none;
+}
+.sl-vt__result.is-on { display: flex; }
+.sl-vt__resbox {
+  box-sizing: border-box;
+  width: min(100%, 560px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(6px, 2vmin, 14px);
+  padding: clamp(10px, 3vmin, 22px) clamp(12px, 3vmin, 26px);
+  text-align: center;
+  background: linear-gradient(180deg, rgb(24 27 31 / .98), rgb(8 9 11 / .98));
+  border: 3px solid #000;
+  outline: 2px solid rgb(var(--vt-hot));
+  outline-offset: -6px;
+  box-shadow: 4px 4px 0 #000, 0 0 26px rgb(var(--vt-hot) / .35);
+  font-family: "Courier New", ui-monospace, monospace;
+}
+.sl-vt__restitle {
+  font-weight: 700;
+  font-size: clamp(15px, 4.6vmin, 28px);
+  letter-spacing: .16em;
+  line-height: 1.25;
+  color: rgb(var(--vt-hot));
+  text-shadow: 2px 2px 0 #000, 0 0 14px rgb(var(--vt-hot) / .55);
+}
+.sl-vt__ressub { font-size: clamp(10px, 2.6vmin, 14px); letter-spacing: .1em; color: rgb(224 220 218); }
+.sl-vt__result.is-win .sl-vt__resbox { outline-color: rgb(var(--vt-green)); box-shadow: 4px 4px 0 #000, 0 0 30px rgb(var(--vt-green) / .45); }
+.sl-vt__result.is-win .sl-vt__restitle { color: #8cf0a8; text-shadow: 2px 2px 0 #000, 0 0 16px rgb(var(--vt-green) / .7); animation: sl-vt-win .5s steps(2) 3; }
+@keyframes sl-vt-win { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+.sl-vt__resbtns { display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(8px, 2vmin, 14px); margin-top: 4px; }
+.sl-vt__resbtns[hidden], button.sl-vt__resbtn[hidden] { display: none; }
+button.sl-vt__resbtn {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 48px;
+  margin: 0;
+  padding: 0 clamp(14px, 3.4vmin, 26px);
+  font: 700 clamp(11px, 2.8vmin, 15px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .18em;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  background: rgb(var(--vt-dark) / .95);
+  border: 2px solid rgb(var(--vt-hot));
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--vt-hot) / .35);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-vt__resbtn.is-retry { color: #d6ffe2; background: rgb(14 70 32 / .95); border-color: rgb(var(--vt-green)); box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--vt-green) / .35); }
+button.sl-vt__resbtn:hover,
+button.sl-vt__resbtn:focus-visible,
+button.sl-vt__resbtn:active { padding: 0 clamp(14px, 3.4vmin, 26px); outline: 0; color: #fff; }
+button.sl-vt__resbtn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+@media (max-height: 420px) { .sl-vt__resbox { gap: 5px; padding: 8px 12px; } }
+
 @media (prefers-reduced-motion: reduce) {
   .sl-vt, .sl-vt.is-on { transition: none; }
   .sl-vt__alarm { animation: none; opacity: .7; }
-  .sl-vt__bulb, .sl-vt__chlamp { animation: none; }
-              }
+  .sl-vt__bulb, .sl-vt__chlamp, .sl-vt__restitle { animation: none; }
+}
