@@ -249,10 +249,68 @@ canvas.sl-lp__clip {
   .sl-lp { padding-top: calc(env(safe-area-inset-top, 0px) + 4px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 4px); }
   .sl-lp__card { gap: 6px; padding: 6px 10px; }
   .sl-lp__head { padding-bottom: 4px; }
-  .sl-lp__note { display: none; }              /* на самых низких экранах место нужно рисункам */
+  .sl-lp__note { font-size: 9px; line-height: 1.25; letter-spacing: .02em; }   /* подсказка нужна и на низких экранах (этап 3.11) */
 }
 
+/* ---------- этап 3.11: мини-игра (lockpick-ui.js) ---------- */
+
+.sl-lp__scene { position: relative; }
+canvas.sl-lp__clip { transition: opacity .1s steps(2); }
+canvas.sl-lp__clip.is-lifted { opacity: .22; }                /* скрепка в руке — в лотке остаётся тень */
+
+/* Скрепка в руке: следует за пальцем поверх экрана (позиция и размер — из JS). */
+canvas.sl-lp__pick {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  pointer-events: none;
+  image-rendering: pixelated;
+  filter: drop-shadow(2px 3px 0 rgb(0 0 0 / .6));
+}
+canvas.sl-lp__pick.is-on { display: block; }
+
+/* Вспышка поверх сцены замка: красная — неверно, зелёная — открыто. */
+.sl-lp__scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+}
+.sl-lp__scene.is-wrong::after { background: rgb(var(--lp-hot) / .38); animation: sl-lp-flash .38s steps(1) 1; }
+.sl-lp__scene.is-open::after { background: rgb(61 220 106 / .3); animation: sl-lp-flash .5s steps(1) 1; }
+@keyframes sl-lp-flash {
+  0% { opacity: 1; }
+  34% { opacity: .35; }
+  50% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+/* Реакция на неверное положение: короткая «тряска» замка и скрепки (шагами — как остальная анимация). */
+.sl-lp__scene.is-wrong { border-color: rgb(var(--lp-hot)); animation: sl-lp-shake .38s steps(1) 1; }
+canvas.sl-lp__pick.is-wrong { animation: sl-lp-shake .38s steps(1) 1; }
+@keyframes sl-lp-shake {
+  0% { transform: translate(0, 0); }
+  12% { transform: translate(-6px, 0); }
+  25% { transform: translate(6px, 0); }
+  37% { transform: translate(-5px, 2px); }
+  50% { transform: translate(5px, -2px); }
+  62% { transform: translate(-3px, 0); }
+  75% { transform: translate(3px, 0); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Замок открыт: лампа и строка состояния зеленеют (индикаторы в игре зелёные — как в меню). */
+.sl-lp.is-open .sl-lp__led { background: #3ddc6a; box-shadow: 0 0 8px rgb(61 220 106 / .9), 0 0 0 2px #000; animation: none; }
+.sl-lp.is-open .sl-lp__status { color: #8cf0a8; }
+.sl-lp.is-open .sl-lp__scene { border-color: #3ddc6a; }
+
 @media (prefers-reduced-motion: reduce) {
+  .sl-lp__scene.is-wrong,
+  canvas.sl-lp__pick.is-wrong { animation: none; }
+  .sl-lp__scene.is-wrong::after,
+  .sl-lp__scene.is-open::after { animation: none; opacity: .5; }
   .sl-lp,
   .sl-lp.is-on { transition: none; }
   .sl-lp__alarm { animation: none; opacity: .7; }
