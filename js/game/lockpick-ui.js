@@ -1,5 +1,5 @@
 // js/game/lockpick-ui.js
-// SIGNAL LOST — этап 3.12 (визуал замка), 3.11: экран взлома шкафчика + мини-игра «найти положение скрепки».
+// SIGNAL LOST — этап 3.13: экран взлома шкафчика + мини-игра «пять штифтов» (визуал замка — этап 3.12).
 //
 // Отдельный полноэкранный оверлей по образцу инвентаря (inventory-ui.js):
 //   - пока экран открыт, игра стоит на паузе (SL.game.pause / resume): движение и ввод остановлены,
@@ -8,21 +8,25 @@
 //     (низкое разрешение + image-rendering: pixelated, как остальной арт проекта);
 //   - кнопка ВЫХОД (правый верхний угол) закрывает экран и возвращает игру. Escape делает то же самое.
 //
-// Мини-игра (этап 3.11), управление только касаниями (на компьютере — мышью):
-//   - у замка есть скрытая «правильная точка» внутри цилиндра (случайная, одна на шкафчик за сессию);
-//   - игрок берёт скрепку из лотка (или касается замка) и ведёт её пальцем — остриё скрепки приподнято над пальцем;
-//   - отпустил остриё внутри цилиндра → попытка. Мимо — короткая реакция замка (тряска, красная вспышка, «ЗАКЛИНИЛО»);
-//     в точку (допуск TOLERANCE) — лампа зеленеет, «ОТКРЫТО», затем вызывается unlock();
-//   - отпустил вне цилиндра — скрепка просто возвращается в лоток, попытка не засчитывается;
-//   - вибрация (Android) подсказывает «тепло»: чем ближе остриё к точке, тем сильнее короткий импульс.
-// Скрепка не расходуется, батарейка здесь не выдаётся (это решает владелец замка в onUnlock).
+// Мини-игра (этап 3.13), управление только касаниями (на компьютере — мышью):
+//   - у замка пять штифтов; у каждого своя скрытая высота подъёма (TARGET_MIN…TARGET_MAX px арта, случайная, одна на замок за сессию);
+//   - игрок берёт скрепку из лотка и ведёт её пальцем: остриё скрепки приподнято над пальцем. Остриё под штифтом толкает его вверх —
+//     штифт поднимается вслед за остриём (высота подъёма = REST_Y − y острия);
+//   - отпустил остриё под штифтом на нужной высоте (допуск TOLERANCE) — металлический щелчок, штифт остаётся поднятым, «ЩЕЛЧОК · n/5»;
+//   - отпустил на другой высоте — штифт срывается и падает вниз («СОРВАЛОСЬ»), затем снова «ЗАПЕРТО»;
+//   - отпустил вне цилиндра или не под штифтом — скрепка просто возвращается в лоток, попытка не засчитывается;
+//   - когда встали все пять штифтов — механизм поворачивается («ПОВОРОТ»), лампа зеленеет, «ОТКРЫТО», затем вызывается unlock();
+//   - вибрация (Android) подсказывает «тепло»: чем ближе высота к нужной, тем сильнее короткий импульс.
+// Скрепка не расходуется здесь и батарейка здесь не выдаётся: это решает владелец замка в onUnlock (item-pickups.js).
 // Точка подключения — SL.lockpick.unlock(): закрывает экран и вызывает onUnlock из open().
 //
 // API:
 //   SL.lockpick.open(opts)  — открыть экран; opts: { id, onUnlock }. true, если экран открылся
 //   SL.lockpick.close()     — закрыть без результата (кнопка ВЫХОД). true, если состояние изменилось
 //   SL.lockpick.unlock()    — закрыть и сообщить владельцу замка (onUnlock). Вызывается при успехе мини-игры
-//   SL.lockpick.target(id)  — скрытая точка замка { x, y } в координатах рисунка (для автотестов)
+//   SL.lockpick.target(id)  — скрытые высоты пяти штифтов [h0…h4] в px арта (для автотестов)
+//   SL.lockpick.layout()    — геометрия мини-игры в координатах рисунка замка: { pinX: [5], restY, tolerance } (для автотестов)
+//   SL.lockpick.state()     — { lift: [5], set: [5], count, phase: 'idle' | 'turn' | 'open' } (для автотестов)
 //   SL.lockpick.isOpen()    — открыт ли экран
 //   SL.lockpick.sync()      — привести интерфейс в соответствие с игрой (вызывает SL.game при start / stop / pause / resume)
 //   SL.lockpick.render()    — обновить тексты (язык RU / EN берётся из настроек)
@@ -40,14 +44,14 @@
 
   var TXT = {
     ru: {
-      title: 'ЗАМОК ШКАФЧИКА', status: 'ЗАПЕРТО', jam: 'ЗАКЛИНИЛО', opened: 'ОТКРЫТО',
+      title: 'ЗАМОК ШКАФЧИКА', status: 'ЗАПЕРТО', slip: 'СОРВАЛОСЬ', click: 'ЩЕЛЧОК', turn: 'ПОВОРОТ', opened: 'ОТКРЫТО',
       exit: 'ВЫХОД', exitLabel: 'Выйти из мини-игры',
-      tool: 'ИНСТРУМЕНТ', note: 'Тяни скрепку в замок и отпусти.'
+      tool: 'ИНСТРУМЕНТ', note: 'Поднимай штифты скрепкой по одному и отпускай.'
     },
     en: {
-      title: 'LOCKER LOCK', status: 'LOCKED', jam: 'JAMMED', opened: 'OPEN',
+      title: 'LOCKER LOCK', status: 'LOCKED', slip: 'SLIPPED', click: 'CLICK', turn: 'TURNING', opened: 'OPEN',
       exit: 'EXIT', exitLabel: 'Leave the mini-game',
-      tool: 'TOOL', note: 'Drag the clip into the lock, then let go.'
+      tool: 'TOOL', note: 'Lift the pins one at a time with the clip, then let go.'
     }
   };
 
@@ -56,28 +60,46 @@
   var CLIP_W = 64, CLIP_H = 96;
 
   // Геометрия мини-игры в «пикселях арта» замка (см. drawLock: цилиндр cx = 88, cy = 71, лицо rf = 23).
-  var FACE = { x: 88, y: 71, r: 23 };     // лицо цилиндра: сюда нужно привести остриё скрепки
-  var TARGET_R = 16;                      // правильная точка выбирается не дальше этого радиуса от центра
-  var TOLERANCE = 5.5;                    // допуск попадания (радиус), px арта
-  var WARM_R = 14;                        // ближе этого расстояния телефон отзывается вибрацией
+  var FACE = { x: 88, y: 71, r: 23 };     // лицо цилиндра: остриё скрепки работает только внутри него
+  var PIN_COUNT = 5;
+  var REST_Y = 84;                        // y острия, при котором штифт не поднят (под нижними концами штифтов, они на y = 82)
+  var TOLERANCE = 1.5;                    // допуск по высоте подъёма, px арта
+  var MIN_LIFT = 0.75;                    // подъём меньше этого — касание не считается попыткой
+  var MAX_LIFT = 13;                      // выше штифт поднять нельзя
+  var TARGET_MIN = 2, TARGET_MAX = 9;     // скрытая высота каждого штифта выбирается в этих пределах
+  var PIN_HIT = 4;                        // половина шага между штифтами: остриё дальше от оси штифта штифт не берёт
+  var WARM_R = 3;                         // ближе этого к нужной высоте телефон отзывается вибрацией, а колпачок штифта теплеет
   var CLIP_SCALE = 0.5;                   // размер скрепки в руке относительно масштаба замка
   var CLIP_TIP = { x: 28, y: 26 };        // остриё скрепки в её рисунке (drawClip: конец внутреннего хвоста)
   var CLIP_HOLD = { x: 34, y: 78 };       // точка рисунка, которую «держит» палец (нижний изгиб)
-  var WRONG_MS = 380;                     // длительность реакции замка на неверное положение
+  var SET_MS = 90;                        // штифт докатывается до точной высоты
+  var FALL_MS = 260;                      // срыв: штифт падает вниз
+  var SLIP_MS = 420;                      // реакция замка на срыв (ввод игнорируется)
+  var TURN_MS = 520;                      // механизм поворачивается после пятого штифта
   var OPEN_MS = 700;                      // пауза «замок открылся» перед закрытием экрана
 
   var ui = null;            // созданные DOM-узлы
   var isOpen = false;
   var current = null;       // { id, onUnlock } открытого замка
 
-  var targets = {};         // id замка → скрытая точка { x, y }; живёт до перезагрузки страницы
+  var targets = {};         // id замка → скрытые высоты пяти штифтов; живёт до перезагрузки страницы
   var drag = null;          // { pid } пока скрепка в руке
   var tip = null;           // остриё скрепки в координатах рисунка замка
-  var statusKey = 'status'; // какой текст показывает строка состояния: status / jam / opened
-  var busy = false;         // идёт реакция замка: ввод игнорируется
-  var finishing = false;    // замок открыт, ждём закрытия экрана: выход заблокирован
+  var statusKey = 'status'; // какой текст показывает строка состояния: status / slip / click / turn / opened
+  var busy = false;         // идёт реакция на срыв: ввод игнорируется
+  var finishing = false;    // все штифты встали: ждём открытия, выход заблокирован
   var timers = [];
   var lastBuzz = 0;
+
+  var lift = [0, 0, 0, 0, 0];             // текущий подъём каждого штифта (px арта)
+  var setPins = [false, false, false, false, false];
+  var count = 0;                          // сколько штифтов встало
+  var phase = 'idle';                     // idle → turn (механизм поворачивается) → open
+  var hover = -1;                         // штифт под остриём, пока скрепка в руке
+  var warmPin = -1;                       // штифт, высота которого близка к нужной (колпачок теплеет)
+  var tweens = [];                        // плавные движения штифтов { i, from, to, t0, ms, kind }
+  var raf = 0, dirty = false;
+  var lockG = null, base = null;          // холст замка и его неизменный фон (без механизма)
 
   function lang() {
     try { return S.settings && S.settings.get().lang === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; }
@@ -270,7 +292,13 @@
       }
     }
 
-    postLight(g, W, H);
+    // Всё, кроме механизма, готово: сохраняем фон. Дальше механизм и свет перерисовывает compose().
+    lockG = g;
+    base = document.createElement('canvas');
+    base.width = W;
+    base.height = H;
+    base.getContext('2d').drawImage(cv, 0, 0);
+    compose();
   }
 
   // ---------------------------------------------------------------------
@@ -285,7 +313,8 @@
   var SHEAR_Y = 71, CEIL_Y = 58, KEY_BOTTOM = 82;
 
   // Рисует только внутри круга окна (всё, что снаружи, отсекается), поэтому края получаются ровными по пикселям.
-  function drawMechanism(g, open) {
+  // st (необязательно): { lift: [5], set: [5], warm } — подъём штифтов, вставшие штифты и штифт с «тёплым» колпачком.
+  function drawMechanism(g, open, st) {
     var cx = 88, cy = 71, rf = 23, x, y, i, k;
     function put(px, py, c) {
       var dx = px + 0.5 - cx, dy = py + 0.5 - cy;
@@ -316,7 +345,9 @@
     // Состояние штифтов: в запертом замке стыки разной высоты (часть пересекает линию сдвига), в открытом — все на линии
     for (i = 0; i < 5; i++) {
       var px = PIN_X[i];
-      var iface = open ? SHEAR_Y : KEY_BOTTOM - PIN_KEY[i];           // граница верхнего и нижнего штифта
+      var rest = KEY_BOTTOM - PIN_KEY[i];                              // стык штифтов в покое
+      var lv = (!open && st && st.lift) ? clamp(st.lift[i] || 0, 0, rest - DRV_LEN - CEIL_Y - 1) : 0;   // не выше потолка камеры
+      var iface = open ? SHEAR_Y : rest - lv;                         // граница верхнего и нижнего штифта
       var drvTop = iface - DRV_LEN;
       var keyBot = iface + PIN_KEY[i];
 
@@ -335,7 +366,7 @@
       // Верхний штифт: сталь
       var steel = ['#a8b0b9', '#7d8895', '#7d8895', '#535d69', '#2c333b'];
       for (y = drvTop; y < iface; y++) {
-        for (k = 0; k < 5; k++) put(px - 2 + k, y, y === drvTop ? (k < 4 ? '#e4e9ee' : '#7d8895') : steel[k]);
+        for (k = 0; k < 5; k++) put(px - 2 + k, y, y === drvTop ? (st && st.warm === i ? (k < 4 ? '#ffd27a' : '#c88a2e') : (k < 4 ? '#e4e9ee' : '#7d8895')) : steel[k]);
       }
       // Нижний штифт: латунь/медь, заострённый низ
       var brass = [CU[4], CU[3], CU[3], CU[2], CU[1]];
@@ -345,7 +376,7 @@
         for (k = lo; k <= hi; k++) put(px - 2 + k, y, y === iface ? CU[5 - (k > 2 ? 2 : 0)] : brass[k]);
       }
       // Стык штифтов: тёмная щель; в открытом замке — зелёный блик
-      for (k = 0; k < 5; k++) put(px - 2 + k, iface, open ? (k < 2 ? '#c8ffd8' : '#3ddc6a') : '#0e1013');
+      for (k = 0; k < 5; k++) put(px - 2 + k, iface, open ? (k < 2 ? '#c8ffd8' : '#3ddc6a') : (st && st.set && st.set[i] ? '#3ddc6a' : '#0e1013'));
     }
 
     // Согнутая скрепка-натяжитель лежит на дне полости
@@ -497,21 +528,28 @@
     g.fillRect(Math.round(z[0]), Math.round(z[1]), 1, 1);
   }
 
-  // Лампа состояния над цилиндром: красная — заперто, зелёная — открыто. Рисуется поверх готового арта.
-  function paintLamp(open) {
-    if (!ui) return;
-    var g = ui.lockCv.getContext('2d');
+  // Лампа состояния над цилиндром: красная — заперто, зелёная — открыто.
+  function paintLamp(g, open) {
     var c = open ? ['#06210f', '#3ddc6a', '#c8ffd8'] : ['#4a0d12', '#ff3b30', '#ffb4aa'];
     g.fillStyle = '#000'; g.fillRect(83, 34, 11, 5);
     g.fillStyle = c[0]; g.fillRect(84, 35, 9, 3);
     g.fillStyle = c[1]; g.fillRect(85, 36, 7, 1);
     g.fillStyle = c[2]; g.fillRect(86, 36, 2, 1);
-    drawMechanism(g, open);               // штифты встают на линию сдвига (только картинка)
-    drawWrenchOutside(g);
+  }
+
+  // Перерисовывает замок целиком: готовый фон → лампа → механизм с текущим подъёмом штифтов → скрепка-натяжитель → общий свет.
+  function compose() {
+    if (!lockG || !base) return;
+    var open = phase === 'open';
+    lockG.drawImage(base, 0, 0);
+    paintLamp(lockG, open);
+    drawMechanism(lockG, open, { lift: lift, set: setPins, warm: warmPin });
+    drawWrenchOutside(lockG);
+    postLight(lockG, LOCK_W, LOCK_H);
   }
 
   // =====================================================================
-  // Мини-игра: найти положение скрепки внутри замка
+  // Мини-игра: пять штифтов
   // =====================================================================
 
   function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
@@ -521,18 +559,36 @@
     try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* вибрация необязательна */ }
   }
 
-  // Скрытая точка замка: случайная внутри TARGET_R, одна на шкафчик, пока страница не перезагружена.
+  function sound(name) {
+    try { if (S.audio && typeof S.audio[name] === 'function') S.audio[name](); } catch (e) { /* звук необязателен */ }
+  }
+
+  // Скрытые высоты пяти штифтов: у каждого своя, одна раскладка на замок, пока страница не перезагружена.
   function secret(id) {
     var key = id || '';
     if (!targets[key]) {
-      var a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * TARGET_R;
-      targets[key] = { x: FACE.x + Math.cos(a) * d, y: FACE.y + Math.sin(a) * d };
+      var arr = [];
+      for (var i = 0; i < PIN_COUNT; i++) arr.push(Math.round((TARGET_MIN + Math.random() * (TARGET_MAX - TARGET_MIN)) * 10) / 10);
+      targets[key] = arr;
     }
     return targets[key];
   }
 
   function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
   function inFace(p) { return dist(p, FACE) <= FACE.r; }
+
+  // Штифт под остриём (по оси x) или -1.
+  function pinAt(x) {
+    var best = -1, bd = 1e9;
+    for (var i = 0; i < PIN_COUNT; i++) {
+      var d = Math.abs(x - PIN_X[i]);
+      if (d < bd) { bd = d; best = i; }
+    }
+    return bd <= PIN_HIT ? best : -1;
+  }
+
+  // Подъём штифта, который даёт остриё в текущем положении.
+  function liftAtTip() { return clamp(REST_Y - tip.y, 0, MAX_LIFT); }
 
   // Где рисунок замка на экране (canvas растянут с object-fit: contain, поэтому по краям могут быть поля).
   function lockMetrics() {
@@ -557,15 +613,74 @@
     tip = { x: (tx - m.ox) / m.k, y: (ty - m.oy) / m.k };
   }
 
-  // «Тепло»: чем ближе остриё к скрытой точке, тем сильнее короткий импульс вибрации.
-  function warm() {
-    if (!tip || !current || !inFace(tip)) return;
-    var d = dist(tip, secret(current.id));
-    if (d > WARM_R) return;
-    var t = Date.now();
-    if (t - lastBuzz < 130) return;
-    lastBuzz = t;
-    buzz(d <= TOLERANCE + 3 ? 22 : 9);
+  // ---- Плавное движение штифтов и перерисовка (не чаще одного раза за кадр) ----
+
+  function now() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+
+  function step() {
+    raf = 0;
+    var t = now();
+    for (var j = tweens.length - 1; j >= 0; j--) {
+      var w = tweens[j], p = (t - w.t0) / w.ms;
+      if (p >= 1) { lift[w.i] = w.to; tweens.splice(j, 1); }
+      else {
+        p = w.kind === 'fall' ? p * p : 1 - (1 - p) * (1 - p);       // падение ускоряется, подъём тормозится
+        lift[w.i] = w.from + (w.to - w.from) * p;
+      }
+      dirty = true;
+    }
+    if (dirty) { dirty = false; compose(); }
+    if (tweens.length) raf = requestAnimationFrame(step);
+  }
+  function kick() { if (!raf) raf = requestAnimationFrame(step); }
+  function redraw() { dirty = true; kick(); }
+
+  function tween(i, to, ms, kind) {
+    for (var j = tweens.length - 1; j >= 0; j--) if (tweens[j].i === i) tweens.splice(j, 1);
+    tweens.push({ i: i, from: lift[i], to: to, t0: now(), ms: ms, kind: kind });
+    kick();
+  }
+  function settle(i, to) {                                            // страховка: конечное положение не зависит от кадров
+    for (var j = tweens.length - 1; j >= 0; j--) if (tweens[j].i === i) tweens.splice(j, 1);
+    lift[i] = to;
+    redraw();
+  }
+
+  // ---- Касания ----
+
+  // Пока скрепка в руке, штифт под остриём поднимается вслед за ним; остальные не вставшие штифты опущены.
+  function track() {
+    var p = (tip && inFace(tip)) ? pinAt(tip.x) : -1;
+    if (p >= 0 && setPins[p]) p = -1;                                 // вставший штифт больше не двигается
+    var l = p >= 0 ? liftAtTip() : 0;
+    var changed = p !== hover;
+    for (var i = 0; i < PIN_COUNT; i++) {
+      if (setPins[i]) continue;
+      var v = i === p ? l : 0;
+      if (lift[i] !== v) { lift[i] = v; changed = true; }
+    }
+    hover = p;
+
+    // «Тепло»: чем ближе высота к нужной, тем теплее колпачок и сильнее короткий импульс вибрации.
+    var w = -1;
+    if (p >= 0 && l >= MIN_LIFT && current) {
+      var d = Math.abs(l - secret(current.id)[p]);
+      if (d <= WARM_R) {
+        w = p;
+        var t = Date.now();
+        if (t - lastBuzz >= 130) { lastBuzz = t; buzz(d <= TOLERANCE ? 22 : 9); }
+      }
+    }
+    if (w !== warmPin) { warmPin = w; changed = true; }
+    if (changed) redraw();
+  }
+
+  // Опускает все не вставшие штифты и убирает подсказки.
+  function releaseAll() {
+    var changed = hover !== -1 || warmPin !== -1;
+    for (var i = 0; i < PIN_COUNT; i++) if (!setPins[i] && lift[i] !== 0) { lift[i] = 0; changed = true; }
+    hover = -1; warmPin = -1;
+    if (changed) redraw();
   }
 
   function onDown(e) {
@@ -576,72 +691,105 @@
     e.preventDefault();
     showClip(true);
     moveClip(e.clientX, e.clientY);
+    track();
   }
   function onMove(e) {
     if (!drag || e.pointerId !== drag.pid) return;
     moveClip(e.clientX, e.clientY);
-    warm();
+    track();
   }
   function onUp(e) {
     if (!drag || e.pointerId !== drag.pid) return;
     moveClip(e.clientX, e.clientY);
     drag = null;
     try { ui.body.releasePointerCapture(e.pointerId); } catch (err) { /* уже отпущен */ }
-    if (tip && inFace(tip)) attempt(); else showClip(false);     // мимо замка — скрепка просто возвращается в лоток
+    var p = (tip && inFace(tip)) ? pinAt(tip.x) : -1;
+    var l = tip ? liftAtTip() : 0;
+    showClip(false);
+    if (p < 0 || setPins[p] || l < MIN_LIFT) { releaseAll(); return; }   // не под штифтом / вставший штифт / не подняли — попытки нет
+    attempt(p, l);
   }
   function onCancel(e) {
     if (!drag || e.pointerId !== drag.pid) return;
     drag = null;
     showClip(false);
+    releaseAll();
   }
 
-  function attempt() {
+  function attempt(p, l) {
     if (!current) return;
+    releaseAll();
+    lift[p] = l;                                                       // штифт отпущен на этой высоте
+    if (Math.abs(l - secret(current.id)[p]) <= TOLERANCE) pinSet(p); else pinSlip(p);
+    redraw();
+  }
+
+  function setStatus(key) {
+    statusKey = key;
+    if (ui) ui.status.textContent = statusText();
+  }
+
+  // Верная высота: щелчок, штифт точно встаёт на свою высоту и остаётся поднятым.
+  function pinSet(p) {
+    var tg = secret(current.id)[p];
+    setPins[p] = true;
+    count++;
+    setStatus('click');
+    sound('metal');
+    buzz(18);
+    tween(p, tg, SET_MS, 'rise');
+    later(function () { settle(p, tg); }, SET_MS + 30);
+    if (count >= PIN_COUNT) turn();
+  }
+
+  // Неверная высота: штифт срывается и падает вниз, замок на миг реагирует.
+  function pinSlip(p) {
     busy = true;
-    clickSound();
-    if (dist(tip, secret(current.id)) <= TOLERANCE) solved(); else wrong();
-  }
-
-  // Неверное положение: короткая реакция замка (тряска, красная вспышка, «ЗАКЛИНИЛО»), затем всё возвращается.
-  function wrong() {
-    statusKey = 'jam';
-    ui.status.textContent = T().jam;
-    ui.scene.classList.add('is-wrong');
-    ui.pickCv.classList.add('is-wrong');
+    setStatus('slip');
+    ui.scene.classList.add('is-slip');
+    sound('slip');
     buzz(70);
+    tween(p, 0, FALL_MS, 'fall');
     later(function () {
-      ui.scene.classList.remove('is-wrong');
-      ui.pickCv.classList.remove('is-wrong');
-      showClip(false);
-      statusKey = 'status';
-      ui.status.textContent = T().status;
+      settle(p, 0);
+      ui.scene.classList.remove('is-slip');
+      setStatus('status');
       busy = false;
-    }, WRONG_MS);
+    }, SLIP_MS);
   }
 
-  // Верное положение: замок открывается, через OPEN_MS экран закрывается и владелец замка получает onUnlock.
-  function solved() {
+  // Все пять штифтов встали: механизм поворачивается, затем замок открыт и через OPEN_MS экран закрывается (onUnlock владельца).
+  function turn() {
     finishing = true;
-    statusKey = 'opened';
-    ui.status.textContent = T().opened;
-    ui.root.classList.add('is-open');
-    ui.scene.classList.add('is-open');
-    paintLamp(true);
-    buzz([30, 40, 70]);
-    later(function () { api.unlock(); }, OPEN_MS);
+    phase = 'turn';
+    setStatus('turn');
+    later(function () {
+      phase = 'open';
+      setStatus('opened');
+      ui.root.classList.add('is-open');
+      ui.scene.classList.add('is-open');
+      sound('clunk');
+      buzz([30, 40, 70]);
+      redraw();
+      later(function () { api.unlock(); }, OPEN_MS);
+    }, TURN_MS);
   }
 
   // Возвращает мини-игру в исходное состояние (при открытии, закрытии и остановке игры снаружи).
   function resetRun() {
     clearTimers();
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    tweens = []; dirty = false;
     drag = null; tip = null; busy = false; finishing = false; statusKey = 'status';
+    for (var i = 0; i < PIN_COUNT; i++) { lift[i] = 0; setPins[i] = false; }
+    count = 0; phase = 'idle'; hover = -1; warmPin = -1;
     if (!ui) return;
     ui.root.classList.remove('is-open');
-    ui.scene.classList.remove('is-wrong', 'is-open');
+    ui.scene.classList.remove('is-slip', 'is-wrong', 'is-open');
     ui.pickCv.classList.remove('is-on', 'is-wrong');
     ui.clipCv.classList.remove('is-lifted');
-    paintLamp(false);
-    ui.status.textContent = T().status;
+    compose();
+    ui.status.textContent = statusText();
   }
 
   // =====================================================================
@@ -742,11 +890,18 @@
     return true;
   }
 
+  // «ЗАПЕРТО · 0/5», «СОРВАЛОСЬ · 1/5», «ЩЕЛЧОК · 2/5»; «ПОВОРОТ» и «ОТКРЫТО» — без счёта.
+  function statusText() {
+    var t = T(), s = t[statusKey] || t.status;
+    if (statusKey === 'turn' || statusKey === 'opened') return s;
+    return s + ' · ' + count + '/' + PIN_COUNT;
+  }
+
   function render() {
     if (!ui) return;
     var t = T();
     ui.title.textContent = t.title;
-    ui.status.textContent = t[statusKey] || t.status;
+    ui.status.textContent = statusText();
     ui.exitText.textContent = t.exit;
     ui.exitBtn.setAttribute('aria-label', t.exitLabel);
     ui.toolLabel.textContent = t.tool;
@@ -813,7 +968,7 @@
       emit(false, id);
       return true;
     },
-    // Замок вскрыт (мини-игра, этап 3.11). Экран закрывается, игра продолжается, затем вызывается onUnlock владельца замка.
+    // Замок вскрыт (мини-игра, этап 3.13). Экран закрывается, игра продолжается, затем вызывается onUnlock владельца замка.
     unlock: function () {
       if (!isOpen) return false;
       var cb = current ? current.onUnlock : null;
@@ -825,9 +980,10 @@
     },
     isOpen: function () { return isOpen; },
     target: function (id) {
-      var t = secret(typeof id === 'string' ? id : (current ? current.id : ''));
-      return { x: t.x, y: t.y };
+      return secret(typeof id === 'string' ? id : (current ? current.id : '')).slice();
     },
+    layout: function () { return { pinX: PIN_X.slice(), restY: REST_Y, tolerance: TOLERANCE }; },
+    state: function () { return { lift: lift.slice(), set: setPins.slice(), count: count, phase: phase }; },
     sync: sync,
     render: render
   };
@@ -841,5 +997,5 @@
   }, true);
 
   S.lockpick = api;
-  if (window.console && console.info) console.info('[SL] экран взлома 3.11 загружен');
+  if (window.console && console.info) console.info('[SL] экран взлома 3.13 загружен');
 })(window.SL = window.SL || {});
