@@ -290,6 +290,49 @@ button.sl-bag__slot:focus-visible { padding: 0; outline: 0; }
   color: rgb(214 208 206);
 }
 
+/* ---------- этап 3.9: кнопка «Использовать» и сообщение о результате ---------- */
+button.sl-bag__use { display: none; }
+button.sl-bag__use.is-show {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  box-sizing: border-box;
+  min-height: 44px;
+  margin: 6px 0 0;
+  padding: 0 clamp(12px, 3vmin, 20px);
+  font: 700 clamp(11px, 2.8vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .2em;
+  text-transform: uppercase;
+  text-align: center;
+  color: rgb(255 214 208);
+  background: rgb(var(--slb-dark) / .95);
+  border: 2px solid rgb(var(--slb-hot));
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--slb-hot) / .35);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-bag__use.is-show:hover,
+button.sl-bag__use.is-show:focus-visible,
+button.sl-bag__use.is-show:active {
+  padding: 0 clamp(12px, 3vmin, 20px);
+  color: #fff;
+  background: rgb(140 16 26 / .95);
+  outline: 0;
+}
+button.sl-bag__use.is-show:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+.sl-bag__status {
+  min-height: 1.4em;
+  margin-top: 4px;
+  font-size: clamp(11px, 2.8vmin, 15px);
+  line-height: 1.4;
+  letter-spacing: .06em;
+  color: rgb(255 226 150);
+}
+
 /* низкий экран (телефон в горизонтали) */
 @media (max-height: 420px) {
   .sl-bag__card { gap: 6px; padding: 8px 12px; }
