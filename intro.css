@@ -1,0 +1,169 @@
+/* SIGNAL LOST — вступительная сцена (аварийный терминал станции).
+   Разметку создаёт js/intro.js. Слои: игровой холст (5) < ... < панели (8) < #rotate (9).
+   Сцена лежит на слое 8: закрывает меню целиком, подсказка о повороте экрана (9) остаётся выше. */
+
+.sl-intro {
+  --sl-red: #ff2a24;
+  --sl-red-dim: #a8140f;
+  --sl-pt: calc(env(safe-area-inset-top, 0px) + clamp(30px, 8vh, 48px));   /* место под строку-заголовок */
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  overflow: hidden;
+  background: #000;
+  color: var(--sl-red);
+  font-family: "Courier New", ui-monospace, monospace;
+  opacity: 0;
+  transition: opacity .6s;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+.sl-intro.is-on { opacity: 1; }
+
+/* строки развёртки поверх текста */
+.sl-intro::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, .32) 0 1px, transparent 1px 3px);
+}
+
+/* верхняя строка терминала */
+.sl-intro__hdr {
+  position: absolute;
+  top: calc(env(safe-area-inset-top, 0px) + clamp(8px, 2.4vh, 16px));
+  left: calc(env(safe-area-inset-left, 0px) + 5vw);
+  right: calc(env(safe-area-inset-right, 0px) + 5vw);
+  display: flex;
+  align-items: center;
+  gap: .8em;
+  font-size: clamp(9px, 2.3vh, 13px);
+  letter-spacing: .22em;
+  text-transform: uppercase;
+  color: var(--sl-red-dim);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sl-intro__led {
+  flex: none;
+  width: .75em;
+  height: .75em;
+  border-radius: 50%;
+  background: var(--sl-red);
+  box-shadow: 0 0 8px var(--sl-red);
+  animation: sl-intro-led 1.3s infinite;
+}
+
+/* окно прокрутки: текст плавно появляется снизу и растворяется под верхней строкой */
+.sl-intro__viewport {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: var(--sl-pt);
+  overflow: hidden;
+  padding: 0 calc(env(safe-area-inset-right, 0px) + 6vw) 0 calc(env(safe-area-inset-left, 0px) + 6vw);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
+  animation: sl-intro-flick 3.7s infinite;
+}
+.sl-intro__scroll {
+  max-width: 58em;
+  margin: 0 auto;
+  will-change: transform;
+}
+
+.sl-intro__title {
+  margin: 0 0 1.1em;
+  font-size: clamp(22px, 7.6vh, 58px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: var(--sl-red);
+  text-shadow: 0 0 10px rgba(255, 42, 36, .75), 0 0 28px rgba(255, 42, 36, .35);
+}
+.sl-intro__line {
+  font-size: clamp(13px, 3.5vh, 23px);
+  line-height: 1.7;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--sl-red);
+  text-shadow: 0 0 6px rgba(255, 42, 36, .55);
+}
+.sl-intro__gap { height: 1.3em; }
+.sl-intro__cur { animation: sl-intro-cur 1s steps(1) infinite; }
+
+/* помеха: полоса, сдвиг и цветовое расслоение (включается скриптом редко и ненадолго) */
+.sl-intro__bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 4px;
+  background: rgba(255, 42, 36, .22);
+  opacity: 0;
+  pointer-events: none;
+}
+.sl-intro.is-glitch .sl-intro__bar { opacity: 1; }
+.sl-intro.is-glitch .sl-intro__viewport { transform: translateX(-5px); opacity: .85; }
+.sl-intro.is-glitch .sl-intro__scroll { text-shadow: 3px 0 rgba(0, 220, 255, .45), -3px 0 rgba(255, 42, 36, .9); }
+
+/* кнопка: справа внизу, появляется после полной прокрутки */
+.sl-intro .sl-intro__btn {
+  position: absolute;
+  z-index: 1;
+  right: calc(env(safe-area-inset-right, 0px) + 5vw);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 5vh);
+  min-width: clamp(170px, 28vw, 270px);
+  min-height: 48px;
+  justify-content: center;
+  text-align: center;
+  padding: 0 1.4em;
+  font-size: clamp(14px, 3.2vh, 20px);
+  letter-spacing: .25em;
+  color: var(--sl-red);
+  background: #000;
+  border: 1px solid var(--sl-red);
+  border-left: 3px solid var(--sl-red);
+  box-shadow: 0 0 14px rgba(255, 42, 36, .4);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .8s;
+}
+.sl-intro .sl-intro__btn.is-shown {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  animation: sl-intro-pulse 1.8s ease-in-out infinite;
+}
+.sl-intro .sl-intro__btn:active,
+.sl-intro .sl-intro__btn:focus-visible {
+  outline: 0;
+  color: #fff;
+  background: #3a0605;
+  border-left-color: var(--sl-red);
+  padding-left: 1.4em;
+}
+@media (hover: hover) {
+  .sl-intro .sl-intro__btn:hover { color: #fff; background: #3a0605; padding-left: 1.4em; }
+}
+
+@keyframes sl-intro-flick {
+  0%, 100% { opacity: 1; }
+  7% { opacity: .94; } 8% { opacity: 1; }
+  31% { opacity: .9; } 32% { opacity: 1; }
+  33% { opacity: .82; } 34% { opacity: 1; }
+  61% { opacity: .95; } 62% { opacity: 1; }
+  88% { opacity: .88; } 89% { opacity: 1; }
+}
+@keyframes sl-intro-led { 0%, 55% { opacity: 1; } 60%, 100% { opacity: .15; } }
+@keyframes sl-intro-cur { 0%, 50% { opacity: 1; } 51%, 100% { opacity: 0; } }
+@keyframes sl-intro-pulse { 0%, 100% { box-shadow: 0 0 10px rgba(255, 42, 36, .3); } 50% { box-shadow: 0 0 22px rgba(255, 42, 36, .7); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-intro__viewport, .sl-intro__led, .sl-intro .sl-intro__btn.is-shown { animation: none; }
+}
