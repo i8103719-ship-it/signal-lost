@@ -252,6 +252,17 @@
       }
     }
 
+    // Этап 3.15: рубильник на стене Центрального поста (js/game/power-switch.js) — над картой, под игроком.
+    var powerSwitch = window.SL.powerSwitch;
+    if (powerSwitch && typeof powerSwitch.draw === 'function') {
+      try {
+        powerSwitch.draw(ctx, cam);
+      } catch (err) {
+        console.error('[SL.game] Ошибка отрисовки рубильника:', err);
+        try { ctx.restore(); } catch (e) { /* состояние контекста не критично */ }
+      }
+    }
+
     window.SL.player.draw(ctx, cam);
 
     var interact = window.SL.interact;
@@ -322,6 +333,16 @@
         F.sync();
       } catch (err) {
         console.error('[SL.game] Ошибка интерфейса фонарика:', err);
+      }
+    }
+
+    // Этап 3.15: рубильник — при остановке игры возвращается в положение ВЫКЛ.
+    var PS = window.SL.powerSwitch;
+    if (PS && typeof PS.sync === 'function') {
+      try {
+        PS.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка рубильника:', err);
       }
     }
 
