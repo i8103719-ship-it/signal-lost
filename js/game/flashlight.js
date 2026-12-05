@@ -36,6 +36,15 @@
 //   Событие window 'sl:flashlight' ({ detail: { on } }) — фонарик включён / выключен.
 //   Событие window 'sl:flashlight-charge' ({ detail: { charge, percent } }) — изменился показанный процент заряда.
 //
+// Этап 3.15 — свет комнат (рубильник, js/game/power-switch.js). Тот же слой темноты, без второй системы освещения:
+//   SL.flashlight.addRoomLight(id, def)   — описать комнату: { x, y, w, h, lamps: [{ x, y, r }], spills: [{ x, y, w, h, cx, cy, r }] }
+//                                           (прямоугольник комнаты, светильники, свет из дверных проёмов; мировые координаты)
+//   SL.flashlight.setRoomLight(id, on, instant) — включить / выключить свет комнаты (плавно, с миганием ламп; instant — сразу)
+//   SL.flashlight.isRoomLightOn(id)       — включён ли свет комнаты
+//   SL.flashlight.setGlow(id, def | null) — маленький собственный свет (светодиод): { x, y, r, a }; null убирает
+//   Комната с включённым светом вырезается из темноты, фонарик работает как раньше (за её пределами и внутри).
+//   isLit() внутри освещённой комнаты тоже возвращает true. Фонарик, заряд и батарейки этим не меняются.
+//
 // Управление только касаниями (кнопка срабатывает по pointerdown — работает, пока второй палец держит джойстик).
 // Стили — flashlight.css. Обычный скрипт, без ES-модулей.
 
@@ -92,6 +101,11 @@
   var pressId = null;            // указатель, который держит кнопку
   var pressType = '';
   var wired = false;
+
+  // Свет комнат и светодиоды (этап 3.15)
+  var roomLights = Object.create(null);   // id → { def, on, level (0…1, показанная яркость), t (сек с включения) }
+  var glows = Object.create(null);        // id → { x, y, r, a }
+  var offCanvas = null;                   // буфер для вырезания света из темноты (создаётся при первой нужде)
 
   // ---- Вспомогательное ----
 
@@ -155,6 +169,7 @@
 
   // Расход заряда. Вызывается из игрового цикла (SL.game.update), на паузе цикла нет — заряд не убывает.
   function update(dt) {
+    tickRoomLights(dt);                            // яркость света комнат (этап 3.15)
     if (!on || !(dt > 0) || !isActive()) return;
     setCharge(charge - DRAIN_PER_SEC * dt);
   }
@@ -189,6 +204,7 @@
   // Освещён ли объект. (x, y) — левый верхний угол (или точка), w и h — размер (необязательны), мировые координаты.
   // Считается от центра света до ближайшей точки прямоугольника. Центр и радиус те же, что в draw().
   function isLit(x, y, w, h) {
+    if (isRoomLit(x, y, w, h)) return true;        // свет комнаты (этап 3.15)
     if (!on || charge <= 0) return false;          // выключен или разряжен — света нет
     var P = S.player;
     if (!P || !isNum(P.x) || !isNum(P.y) || !isNum(x) || !isNum(y)) return false;
@@ -208,7 +224,7 @@
   // Рисуется ПОСЛЕДНИМ слоем холста (поверх карты, предметов, игрока и подсветки объекта).
   // cam — округлённая камера (та же, что у player.draw), scale — dpr * zoom, с которым игра рисует мир.
   // Темнота рисуется в пикселях холста, без трансформаций: границы совпадают с пикселями, швов нет.
-  function draw(ctx, cam, scale) {
+  function drawDarkness(ctx, cam, scale) {
     if (!ctx || !ctx.canvas) return;
 
     var W = ctx.canvas.width;
@@ -265,6 +281,222 @@
       ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     }
 
+    ctx.restore();
+  }
+
+  // ---- Свет комнат и светодиоды (этап 3.15) ----
+  //
+  // Темнота рисуется как раньше (drawDarkness). Если в кадре есть свет комнаты или светодиод, темнота рисуется в буфер того же
+  // размера, из неё вырезаются освещённые места (destination-out), и буфер ложится на холст. Нет света — прежний путь без буфера.
+
+  var ROOM_BASE = 0.70;          // доля темноты, снимаемая со всей комнаты при полном свете (остаётся ~30 %, у светильников светлее)
+  var ROOM_LAMP = 0.30;          // добавка под каждым светильником
+  var FADE_OUT = 0.18;           // сек: гашение
+  var FLICKER_IN = 0.7;          // сек: включение с миганием ламп
+
+  function isRect(r) { return r && isNum(r.x) && isNum(r.y) && isNum(r.w) && isNum(r.h) && r.w > 0 && r.h > 0; }
+
+  function addRoomLight(id, def) {
+    if (typeof id !== 'string' || !isRect(def)) return false;
+    var prev = roomLights[id];
+    roomLights[id] = { def: def, on: prev ? prev.on : false, level: prev ? prev.level : 0, t: prev ? prev.t : 0 };
+    return true;
+  }
+
+  function setRoomLight(id, value, instant) {
+    var z = roomLights[id];
+    if (!z) return false;
+    var v = !!value;
+    var changed = v !== z.on;
+    z.on = v;
+    if (instant) { z.level = v ? 1 : 0; z.t = v ? FLICKER_IN : 0; }
+    else if (changed && v) z.t = 0;
+    return changed;
+  }
+
+  function isRoomLightOn(id) { return !!(roomLights[id] && roomLights[id].on); }
+
+  function setGlow(id, def) {
+    if (typeof id !== 'string') return false;
+    if (def && isNum(def.x) && isNum(def.y) && isNum(def.r) && def.r > 0) {
+      glows[id] = { x: def.x, y: def.y, r: def.r, a: isNum(def.a) ? Math.min(1, Math.max(0, def.a)) : 0.6 };
+    } else {
+      delete glows[id];
+    }
+    return true;
+  }
+
+  // Мигание при включении: лампы «схватываются» не сразу. Детерминированно, без случайных чисел.
+  function flickerLevel(t) {
+    if (t >= FLICKER_IN) return 1;
+    var p = t / FLICKER_IN;
+    var seq = Math.sin(p * 41) + Math.sin(p * 17 + 1);
+    return seq > 0.55 ? Math.min(1, 0.35 + p) : p * 0.18;
+  }
+
+  function tickRoomLights(dt) {
+    if (!(dt > 0)) return;
+    for (var id in roomLights) {
+      var z = roomLights[id];
+      if (z.on) {
+        z.t += dt;
+        z.level = flickerLevel(z.t);
+      } else if (z.level > 0) {
+        z.level = Math.max(0, z.level - dt / FADE_OUT);
+      }
+    }
+  }
+
+  // Освещена ли область светом комнаты: центр области внутри комнаты со светом (яркость ≥ 0,5).
+  function isRoomLit(x, y, w, h) {
+    if (!isNum(x) || !isNum(y)) return false;
+    var cx = x + (isNum(w) && w > 0 ? w / 2 : 0);
+    var cy = y + (isNum(h) && h > 0 ? h / 2 : 0);
+    for (var id in roomLights) {
+      var z = roomLights[id];
+      var d = z.def;
+      if (z.on && z.level >= 0.5 && cx >= d.x && cx <= d.x + d.w && cy >= d.y && cy <= d.y + d.h) return true;
+    }
+    return false;
+  }
+
+  function hasLights(cam, k, W, H) {
+    var camX = cam && isNum(cam.x) ? cam.x : 0;
+    var camY = cam && isNum(cam.y) ? cam.y : 0;
+    var vx0 = camX, vy0 = camY, vx1 = camX + W / k, vy1 = camY + H / k;
+    var id;
+    for (id in roomLights) {
+      var z = roomLights[id], d = z.def;
+      if (z.level > 0.001 && d.x < vx1 && d.x + d.w > vx0 && d.y < vy1 && d.y + d.h > vy0) return true;
+    }
+    for (id in glows) {
+      var g = glows[id];
+      if (g.x + g.r > vx0 && g.x - g.r < vx1 && g.y + g.r > vy0 && g.y - g.r < vy1) return true;
+    }
+    return false;
+  }
+
+  function getBuffer(W, H) {
+    if (!offCanvas) {
+      try { offCanvas = document.createElement('canvas'); } catch (e) { return null; }
+    }
+    if (offCanvas.width !== W) offCanvas.width = W;
+    if (offCanvas.height !== H) offCanvas.height = H;
+    return offCanvas;
+  }
+
+  // Радиальное пятно света: alpha в центре → 0 на краю. mode — 'destination-out' (вырезание) или цвет для добавки.
+  function spot(g, cx, cy, r, stops) {
+    var gr = g.createRadialGradient(cx, cy, 0, cx, cy, r);
+    for (var i = 0; i < stops.length; i++) gr.addColorStop(stops[i][0], stops[i][1]);
+    g.fillStyle = gr;
+    g.fillRect(Math.floor(cx - r), Math.floor(cy - r), Math.ceil(r * 2) + 1, Math.ceil(r * 2) + 1);
+  }
+
+  function carve(o, cam, k) {
+    var camX = cam && isNum(cam.x) ? cam.x : 0;
+    var camY = cam && isNum(cam.y) ? cam.y : 0;
+    var id, i;
+    o.globalCompositeOperation = 'destination-out';
+
+    for (id in roomLights) {
+      var z = roomLights[id], d = z.def, lv = z.level;
+      if (!(lv > 0.001)) continue;
+      var x0 = Math.floor((d.x - camX) * k), y0 = Math.floor((d.y - camY) * k);
+      var x1 = Math.ceil((d.x + d.w - camX) * k), y1 = Math.ceil((d.y + d.h - camY) * k);
+
+      o.save();
+      o.beginPath();
+      o.rect(x0, y0, x1 - x0, y1 - y0);
+      o.clip();
+      o.fillStyle = 'rgba(0,0,0,' + (ROOM_BASE * lv).toFixed(3) + ')';
+      o.fillRect(x0, y0, x1 - x0, y1 - y0);
+      var lamps = d.lamps || [];
+      for (i = 0; i < lamps.length; i++) {
+        var L = lamps[i];
+        spot(o, (L.x - camX) * k, (L.y - camY) * k, L.r * k, [
+          [0, 'rgba(0,0,0,' + (ROOM_LAMP * lv).toFixed(3) + ')'],
+          [0.55, 'rgba(0,0,0,' + (ROOM_LAMP * 0.5 * lv).toFixed(3) + ')'],
+          [1, 'rgba(0,0,0,0)']
+        ]);
+      }
+      o.restore();
+
+      // Свет из дверных проёмов: мягко выходит наружу, не заходя в соседние стены.
+      var sp = d.spills || [];
+      for (i = 0; i < sp.length; i++) {
+        var P = sp[i];
+        o.save();
+        o.beginPath();
+        o.rect(Math.floor((P.x - camX) * k), Math.floor((P.y - camY) * k), Math.ceil(P.w * k), Math.ceil(P.h * k));
+        o.clip();
+        spot(o, (P.cx - camX) * k, (P.cy - camY) * k, P.r * k, [
+          [0, 'rgba(0,0,0,' + (0.62 * lv).toFixed(3) + ')'],
+          [1, 'rgba(0,0,0,0)']
+        ]);
+        o.restore();
+      }
+    }
+
+    for (id in glows) {
+      var gl = glows[id];
+      spot(o, (gl.x - camX) * k, (gl.y - camY) * k, gl.r * k, [
+        [0, 'rgba(0,0,0,' + gl.a.toFixed(3) + ')'],
+        [1, 'rgba(0,0,0,0)']
+      ]);
+    }
+    o.globalCompositeOperation = 'source-over';
+  }
+
+  // Тёплые пятна под лампами: чуть добавляют яркости поверх вырезанной темноты.
+  function warm(ctx, cam, k) {
+    var camX = cam && isNum(cam.x) ? cam.x : 0;
+    var camY = cam && isNum(cam.y) ? cam.y : 0;
+    for (var id in roomLights) {
+      var z = roomLights[id], d = z.def;
+      if (!(z.level > 0.001)) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(Math.floor((d.x - camX) * k), Math.floor((d.y - camY) * k), Math.ceil(d.w * k), Math.ceil(d.h * k));
+      ctx.clip();
+      ctx.globalCompositeOperation = 'lighter';
+      var lamps = d.lamps || [];
+      for (var i = 0; i < lamps.length; i++) {
+        var L = lamps[i];
+        spot(ctx, (L.x - camX) * k, (L.y - camY) * k, L.r * 0.62 * k, [
+          [0, 'rgba(255,236,200,' + (0.11 * z.level).toFixed(3) + ')'],
+          [1, 'rgba(255,236,200,0)']
+        ]);
+      }
+      ctx.restore();
+    }
+  }
+
+  function draw(ctx, cam, scale) {
+    if (!ctx || !ctx.canvas) return;
+    var W = ctx.canvas.width, H = ctx.canvas.height;
+    var k = isNum(scale) && scale > 0 ? scale : 1;
+    if (!(W > 0) || !(H > 0) || !hasLights(cam, k, W, H)) {
+      drawDarkness(ctx, cam, scale);               // света комнат нет — прежний путь без буфера
+      return;
+    }
+    var buf = getBuffer(W, H);
+    var o = buf && buf.getContext('2d');
+    if (!o) { drawDarkness(ctx, cam, scale); return; }
+
+    o.setTransform(1, 0, 0, 1, 0, 0);
+    o.globalCompositeOperation = 'source-over';
+    o.globalAlpha = 1;
+    o.clearRect(0, 0, W, H);
+    drawDarkness(o, cam, scale);
+    carve(o, cam, k);
+
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(buf, 0, 0);
+    warm(ctx, cam, k);
     ctx.restore();
   }
 
@@ -487,6 +719,10 @@
     setCharge: setCharge,
     addCharge: addCharge,
     update: update,
+    addRoomLight: addRoomLight,
+    setRoomLight: setRoomLight,
+    isRoomLightOn: isRoomLightOn,
+    setGlow: setGlow,
     draw: draw,
     sync: sync,
     reset: reset
