@@ -13,6 +13,7 @@
 // API:
 //   SL.pickups.list()      — массив { id, item, x, y, taken } по всем размещениям
 //   SL.pickups.isTaken(id) — подобран ли предмет этого размещения
+//   SL.pickups.drawIcon(g, item, x, y) — рисует иконку предмета 12×12 (её использует inventory-ui.js)
 //   Служебное (вызывает SL.game): draw(ctx, cam) — рисует нетронутые предметы между картой и игроком.
 // Обычный скрипт, без ES-модулей.
 
@@ -148,10 +149,12 @@
       if (sx < -32 || sy < -32 || sx > sw || sy > sh) continue;
 
       var bob = Math.round(Math.sin(t * 2.4 + i) * 1);                           // лёгкое покачивание
-      var glow = 0.16 + 0.1 * Math.sin(t * 3 + i * 1.7);
+      var glow = 0.26 + 0.12 * Math.sin(t * 3 + i * 1.7);
 
       ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';                                     // тень на полу
       ctx.fillRect(sx - 5, sy + 6, 10, 2);
+      ctx.fillStyle = 'rgba(255, 59, 48, ' + (glow * 0.45).toFixed(2) + ')';     // широкий ореол — предмет заметен издалека
+      ctx.fillRect(sx - 12, sy - 12 + bob, 24, 24);
       ctx.fillStyle = 'rgba(255, 59, 48, ' + glow.toFixed(2) + ')';              // красноватый ореол
       ctx.fillRect(sx - 8, sy - 8 + bob, 16, 16);
 
@@ -169,6 +172,8 @@
       });
     },
     isTaken: function (id) { return I.isUsed(id); },
+    // Рисунок предмета 12×12 на чужом холсте (для интерфейса инвентаря).
+    drawIcon: function (g, item, x, y) { if (ART[item]) ART[item](g, x || 0, y || 0); },
     draw: draw
   };
 })(window.SL = window.SL || {});
