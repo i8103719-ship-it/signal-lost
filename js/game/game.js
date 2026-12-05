@@ -8,6 +8,8 @@
 // Этап 3.2: система взаимодействия (js/game/interact.js) — update и draw в цикле, sync вместе с интерфейсом паузы.
 // Этап 3.6: предметы на карте (js/game/item-pickups.js) рисуются между картой и игроком; инвентарь (js/game/items.js)
 // сбрасывается в sync(), когда игра остановлена.
+// Этап 3.8: фонарик (js/game/flashlight.js) — слой темноты рисуется последним поверх всего холста,
+// кнопка фонарика синхронизируется вместе с интерфейсом паузы. Интерфейс (DOM) темнота не затрагивает.
 
 (function () {
   'use strict';
@@ -248,6 +250,17 @@
 
     var interact = window.SL.interact;
     if (interact && typeof interact.draw === 'function') interact.draw(ctx, cam);
+
+    // Этап 3.8: темнота и свет фонарика — последний слой холста (ошибки гасятся, цикл не страдает).
+    var flashlight = window.SL.flashlight;
+    if (flashlight && typeof flashlight.draw === 'function') {
+      try {
+        flashlight.draw(ctx, cam, scale);
+      } catch (err) {
+        console.error('[SL.game] Ошибка отрисовки фонарика:', err);
+        try { ctx.restore(); } catch (e) { /* состояние контекста не критично */ }
+      }
+    }
   }
 
   function frame(ts, token) {
@@ -293,6 +306,16 @@
         I.sync();
       } catch (err) {
         console.error('[SL.game] Ошибка интерфейса взаимодействия:', err);
+      }
+    }
+
+    // Этап 3.8: кнопка фонарика показывается и скрывается вместе с игрой; при остановке фонарик выключается.
+    var F = window.SL.flashlight;
+    if (F && typeof F.sync === 'function') {
+      try {
+        F.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка интерфейса фонарика:', err);
       }
     }
 
