@@ -11,7 +11,8 @@
 // Рубильник (power-switch.js) и освещение (flashlight.js) не затрагиваются.
 //
 // API (значения — только для отображения, ничего не считается):
-//   SL.voltage.open(opts)       — открыть экран. true, если открылся. opts: { preview: true } — показать без запущенной игры (для проверки вида)
+//   SL.voltage.open(opts)       — открыть экран. true, если открылся. opts: { onSuccess, preview: true } — onSuccess вызывается при win(); preview — показать без запущенной игры (для проверки вида)
+//   SL.voltage.win()            — мини-игра пройдена: закрыть и вызвать opts.onSuccess (рубильник включает свет)
 //   SL.voltage.close()          — закрыть (кнопка ВЫХОД). true, если состояние изменилось
 //   SL.voltage.isOpen()
 //   SL.voltage.setLevel(i, v)   — положение стрелки индикатора i (0…2), v = 0…1
@@ -324,7 +325,7 @@
       var preview = !!(opts && opts.preview);
       if (!preview && (!running() || paused())) return false;
       if (!ui && !build()) return false;
-      current = { preview: preview };
+      current = { preview: preview, onSuccess: opts && typeof opts.onSuccess === 'function' ? opts.onSuccess : null };
       isOpen = true;                                          // до pause(): sync внутри pause() покажет экран
       if (!preview) {
         var ok = game().pause();
@@ -342,6 +343,14 @@
       if (!wasPreview && running() && paused()) game().resume();
       sync();
       emit(false);
+      return true;
+    },
+    // Мини-игра пройдена (вызовет будущая механика): экран закрывается, игра продолжается, затем вызывается onSuccess из open().
+    win: function () {
+      if (!isOpen) return false;
+      var cb = current ? current.onSuccess : null;
+      api.close();
+      if (cb) { try { cb(); } catch (err) { console.error('[SL.voltage] Ошибка onSuccess:', err); } }
       return true;
     },
     isOpen: function () { return isOpen; },
