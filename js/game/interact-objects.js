@@ -25,7 +25,7 @@
       id: 'demo-terminal',
       type: 'terminal',
       on: 'console',
-      label: { ru: 'Открыть электрощиток', en: 'Open electrical panel' },
+      label: { ru: 'Открыть терминал', en: 'Access terminal' },
       msg: { ru: 'Терминал не отвечает. Нет сигнала.', en: 'Terminal is not responding. No signal.' }
     },
     {
@@ -46,11 +46,7 @@
       x: r.x, y: r.y, w: r.w, h: r.h,
       label: d.label,
       once: !!d.once,
-      onInteract: function (ctx) {
-        // ВРЕМЕННО: терминал открывает интерфейс мини-игры «Стабилизация напряжения» (js/game/voltage-ui.js), пока нет настоящего щитка.
-        if (d.id === 'demo-terminal' && S.voltage && typeof S.voltage.open === 'function') { S.voltage.open(); return; }
-        ctx.say(d.msg);
-      }
+      onInteract: function (ctx) { ctx.say(d.msg); }
     });
   });
 })(window.SL = window.SL || {});
