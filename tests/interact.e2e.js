@@ -91,6 +91,32 @@ const btnState = page => page.evaluate(() => {
 const rootOn = page => page.evaluate(() => { const r = document.querySelector('.sl-interact'); return !!r && r.classList.contains('is-on'); });
 const toast = page => page.evaluate(() => { const t = document.querySelector('.sl-interact-toast'); return t && t.classList.contains('is-show') ? t.textContent : null; });
 
+// Этап 3.11: мини-игра взлома. (ax, ay) — точка рисунка замка (176×128), куда должно попасть остриё скрепки;
+// палец при этом ниже острия на (6, 52) · k · 0.5 px (как в lockpick-ui.js: CLIP_HOLD − CLIP_TIP, CLIP_SCALE).
+const tipToFinger = (page, ax, ay) => page.evaluate(([x, y]) => {
+  const r = document.querySelector('.sl-lp__lock').getBoundingClientRect();
+  const k = Math.min(r.width / 176, r.height / 128);
+  const ox = r.left + (r.width - 176 * k) / 2, oy = r.top + (r.height - 128 * k) / 2, s = k * 0.5;
+  return { x: ox + x * k + 6 * s, y: oy + y * k + 52 * s, k };
+}, [ax, ay]);
+async function dragClipTo(S, ax, ay) {            // берём скрепку из лотка, ведём и отпускаем остриём в (ax, ay)
+  const tray = await center(S.page, '.sl-lp__tray');
+  const f = await tipToFinger(S.page, ax, ay);
+  await S.touch.down(3, tray.x, tray.y);
+  await S.touch.move(3, (tray.x + f.x) / 2, (tray.y + f.y) / 2);
+  await S.touch.move(3, f.x, f.y);
+  await sleep(30);
+  await S.touch.up(3);
+}
+const lpState = page => page.evaluate(() => ({
+  open: SL.lockpick.isOpen(),
+  status: document.querySelector('.sl-lp__status').textContent,
+  wrong: document.querySelector('.sl-lp__scene').classList.contains('is-wrong'),
+  opened: document.querySelector('#sl-lockpick').classList.contains('is-open'),
+  clipOn: document.querySelector('.sl-lp__pick').classList.contains('is-on'),
+  paused: SL.game.isPaused()
+}));
+
 async function startNewGame(S) {
   const c = await center(S.page, '[data-action="new"]');
   await S.touch.tap(0, c.x, c.y, 60);
@@ -336,18 +362,72 @@ async function mainSuite(browser, prof) {
   await at(page, 560, 550);                       // у шкафчиков (головоломка 1: нужен свет фонарика и скрепка)
   await frames(page, 4);
   check('В темноте у шкафчиков цели нет', (await target(page)) === null);
-  await page.evaluate(() => { SL.flashlight.setCharge(100); SL.flashlight.set(true); SL.inventory.add('paperclip'); });
+  await page.evaluate(() => { SL.flashlight.setCharge(100); SL.flashlight.set(true); });
   await frames(page, 4);
   check('У шкафчиков цель locker-main', (await target(page)) === 'locker-main');
+  await tapInteract(S);
+  await frames(page, 3);
+  check('Без скрепки экран взлома не открывается', await page.evaluate(() => !SL.lockpick.isOpen() && !SL.game.isPaused()));
+  check('Без скрепки: сообщение «Шкафчик заперт…»', ((await toast(page)) || '').indexOf('Шкафчик заперт') === 0, await toast(page));
+  await sleep(400);
+  await page.evaluate(() => SL.inventory.add('paperclip'));
   await tapInteract(S);
   // Этап 3.10: закрытый шкафчик открывает экран взлома (пока только интерфейс); шкафчик остаётся закрытым.
   check('Шкафчик: открылся экран взлома, игра на паузе', await page.evaluate(() => SL.lockpick.isOpen() && SL.game.isPaused()));
   check('Шкафчик: до взлома остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main') && !SL.inventory.has('battery')));
-  await sleep(400);                               // пауза между срабатываниями объекта (300 мс)
-  await page.evaluate(() => SL.lockpick.unlock());   // точка подключения будущей механики взлома
+  await frames(page, 3);
+  check('Мини-игра: исходное состояние «ЗАПЕРТО», скрепка в лотке', await page.evaluate(() => { const s = document.querySelector('.sl-lp__status').textContent; return s === 'ЗАПЕРТО' && !document.querySelector('.sl-lp__pick').classList.contains('is-on'); }));
+
+  console.log('Мини-игра взлома (касания)');
+  const tg = await page.evaluate(() => SL.lockpick.target('locker-main'));
+  check('Скрытая точка внутри цилиндра', Math.hypot(tg.x - 88, tg.y - 71) <= 16.01, tg);
+
+  await dragClipTo(S, 6, 6);                      // отпустили вне цилиндра
+  await frames(page, 3);
+  let lp = await lpState(page);
+  check('Отпустили вне замка: реакции нет, экран открыт', lp.open && lp.status === 'ЗАПЕРТО' && !lp.wrong && !lp.clipOn, lp);
+
+  // Неверное положение внутри цилиндра: точка ≥ 9 px от скрытой, но в пределах лица (радиус 23)
+  let wrongPt = null;
+  for (const [dx, dy] of [[11, 0], [-11, 0], [0, 11], [0, -11], [9, 9], [-9, -9]]) {
+    const q = { x: tg.x + dx, y: tg.y + dy };
+    if (Math.hypot(q.x - 88, q.y - 71) <= 20) { wrongPt = q; break; }
+  }
+  await dragClipTo(S, wrongPt.x, wrongPt.y);
+  await frames(page, 3);
+  lp = await lpState(page);
+  check('Неверное положение: замок реагирует (тряска, «ЗАКЛИНИЛО»)', lp.wrong && lp.status === 'ЗАКЛИНИЛО' && lp.open && !lp.opened, lp);
+  check('Неверное положение: шкафчик остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main')));
+  await sleep(550);
+  lp = await lpState(page);
+  check('Реакция короткая: через долю секунды замок снова «ЗАПЕРТО», скрепка в лотке', lp.open && !lp.wrong && lp.status === 'ЗАПЕРТО' && !lp.clipOn, lp);
+  await dragClipTo(S, wrongPt.x, wrongPt.y);
+  await frames(page, 3);
+  check('Повторная неверная попытка снова вызывает реакцию', (await lpState(page)).wrong);
+  await sleep(550);
+
+  await sleep(100);
+  await dragClipTo(S, tg.x + 1.5, tg.y - 1.5);    // верное положение (в допуске 5.5 px)
+  await frames(page, 3);
+  lp = await lpState(page);
+  check('Верное положение: замок открыт («ОТКРЫТО»), лампа зелёная', lp.opened && lp.status === 'ОТКРЫТО' && !lp.wrong, lp);
+  const cExit = await center(page, '.sl-lp__exit');
+  await touch.tap(0, cExit.x, cExit.y, 40);       // пока замок открывается, ВЫХОД заблокирован
+  await frames(page, 2);
+  check('Пока замок открывается, ВЫХОД не закрывает экран', (await lpState(page)).open);
+  await page.waitForFunction(() => !SL.lockpick.isOpen(), null, { timeout: 3000 });
   await frames(page, 4);
-  check('Шкафчик: сообщение «Замок поддался. Внутри: Батарейка»', (await toast(page)) === 'Замок поддался. Внутри: Батарейка', await toast(page));
+  check('После успеха экран закрыт, игра продолжается', await page.evaluate(() => !SL.lockpick.isOpen() && !SL.game.isPaused()));
+  check('Сообщение «Замок поддался.»', (await toast(page)) === 'Замок поддался.', await toast(page));
   check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
+  check('Батарейка пока не выдаётся, скрепка не удалена', await page.evaluate(() => !SL.inventory.has('battery') && SL.inventory.has('paperclip')));
+  check('Мини-игра для открытого шкафчика больше не запускается', await page.evaluate(() => {
+    SL.interact.trigger();
+    return !SL.lockpick.isOpen() && SL.interact.getTarget() === null;
+  }));
+  await tapInteract(S);
+  await frames(page, 3);
+  check('Тап по кнопке у открытого шкафчика ничего не открывает', await page.evaluate(() => !SL.lockpick.isOpen() && !SL.game.isPaused()));
   await frames(page, 3);
   check('После расхода объект пропал из подсказки', (await target(page)) === null && !(await btnState(page)).ready);
   await tapPause(S);                              // пауза делает автосохранение
