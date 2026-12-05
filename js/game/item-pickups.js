@@ -8,6 +8,12 @@
 // Расходованные предметы сохраняются секцией 'interact' (interact.js), содержимое инвентаря — секцией 'inventory' (items.js).
 //
 // Добавить предмет на карту: строка в PLACEMENTS ({ id, item, x, y }; x, y — центр предмета в мировых координатах).
+// Флаг light: true — предмет «в темноте»: он виден, его можно подобрать и подсветить только в круге света фонарика
+// (SL.flashlight.isLit — запрос к существующему свету, второй системы освещения нет).
+//
+// Первая головоломка (Центральный пост): скрепка (pickup-paperclip-hub, light) лежит на полу, а запертый шкафчик
+// (obstacle 'lockers', id 'locker-main') открывается только со скрепкой в инвентаре; внутри — одна батарейка.
+// Шкафчик доступен тоже только в свете фонарика. Скрепка при открытии не расходуется (мини-игра взлома появится позже).
 // Новые предметы (definitions) описываются в items.js.
 //
 // API:
@@ -35,7 +41,7 @@
 
   // Центры предметов. Все точки лежат на свободном полу, не ближе 20 px от стен и препятствий.
   var PLACEMENTS = [
-    { id: 'pickup-battery-hub',      item: 'battery',     x: 240,  y: 440 },   // Центральный пост, у барьера
+    { id: 'pickup-paperclip-hub',    item: 'paperclip',   x: 440,  y: 424, light: true },   // Центральный пост, севернее шкафчиков (головоломка 1)
     { id: 'pickup-keycard-hub',      item: 'keycard',     x: 700,  y: 540 },   // Центральный пост, юго-восток
     { id: 'pickup-access-code-lab',  item: 'access_code', x: 1200, y: 240 },   // Лаборатория, у стола
     { id: 'pickup-medkit-medical',   item: 'medkit',      x: 1344, y: 530 },   // Медицинский блок
@@ -47,6 +53,17 @@
   function nameOf(item) {
     var d = ITEMS.get(item);
     return d ? d.name : { ru: item, en: item };
+  }
+
+  // Освещена ли область фонариком. Нет модуля фонарика или он выключен — считаем, что света нет.
+  function lit(x, y, w, h) {
+    var F = S.flashlight;
+    return !!(F && typeof F.isLit === 'function' && F.isLit(x, y, w, h));
+  }
+
+  function pickupLit(p) {
+    var half = SIZE / 2;
+    return lit(p.x - half, p.y - half, SIZE, SIZE);
   }
 
   function register(p) {
@@ -61,11 +78,14 @@
       h: SIZE,
       radius: RADIUS,
       once: true,
+      // В темноте предмет не находится: нет цели, нет подсказки, кнопка взаимодействия не готова.
+      enabled: p.light ? function () { return pickupLit(p); } : undefined,
       label: function () {
         var n = nameOf(p.item);
         return { ru: 'Подобрать: ' + n.ru, en: 'Pick up: ' + n.en };
       },
       onInteract: function (ctx) {
+        if (p.light && !pickupLit(p)) return false;      // вне света фонарика действие не выполняется
         if (!INV.add(p.item)) {
           // Нет места: предмет остаётся на карте, once не расходуется.
           ctx.say(pickMsg('Инвентарь заполнен', 'Inventory is full'));
@@ -80,6 +100,53 @@
 
   PLACEMENTS.forEach(register);
 
+  // ---- Первая головоломка: запертый шкафчик с батарейкой ----
+
+  var LOCKER = { id: 'locker-main', obstacle: 'lockers', key: 'paperclip', loot: 'battery' };
+
+  function lockerRect() {
+    var list = S.world && S.world.obstacles;
+    if (list) {
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].id === LOCKER.obstacle) return { x: list[i].x, y: list[i].y, w: list[i].w, h: list[i].h };
+      }
+    }
+    return { x: 480, y: 480, w: 160, h: 48 };          // запасные координаты (как в world.js)
+  }
+
+  function lockerLit() {
+    var b = lockerRect();
+    return lit(b.x, b.y, b.w, b.h);
+  }
+
+  (function registerLocker() {
+    var b = lockerRect();
+    if (!ITEMS.has(LOCKER.loot) || !ITEMS.has(LOCKER.key)) return;
+    I.register({
+      id: LOCKER.id,
+      type: 'container',
+      x: b.x, y: b.y, w: b.w, h: b.h,
+      once: true,                                      // открыт — больше недоступен (состояние сохраняется в секции 'interact')
+      label: { ru: 'Открыть шкафчик', en: 'Open locker' },
+      enabled: lockerLit,                              // в темноте шкафчик не находится
+      onInteract: function (ctx) {
+        if (!lockerLit()) return false;                // вне света фонарика действие не выполняется
+        if (!INV.has(LOCKER.key)) {
+          ctx.say(pickMsg('Шкафчик заперт. Нужно что-то тонкое, вроде скрепки.',
+                          'The locker is locked. You need something thin, like a paperclip.'));
+          return false;                                // не открыт: once не расходуется
+        }
+        if (!INV.add(LOCKER.loot)) {
+          ctx.say(pickMsg('Инвентарь заполнен', 'Inventory is full'));
+          return false;                                // батарейка остаётся внутри, шкафчик можно открыть позже
+        }
+        var n = nameOf(LOCKER.loot);
+        ctx.say(pickMsg('Замок поддался. Внутри: ' + n.ru, 'The lock gives. Inside: ' + n.en));
+        return true;
+      }
+    });
+  })();
+
   // ---- Рисунки предметов (пиксель-арт 12×12, рисуются прямоугольниками) ----
 
   function r(g, x, y, w, h, c) {
@@ -87,8 +154,34 @@
     g.fillRect(x, y, w, h);
   }
 
+  // Спрайт из строк (одна буква — один пиксель, '.' — пусто): удобно для мелких предметов.
+  function grid(g, ox, oy, rows, pal) {
+    for (var y = 0; y < rows.length; y++) {
+      for (var x = 0; x < rows[y].length; x++) {
+        var c = pal[rows[y].charAt(x)];
+        if (c) r(g, ox + x, oy + y, 1, 1, c);
+      }
+    }
+  }
+
   // (ox, oy) — левый верхний угол спрайта 12×12.
   var ART = {
+    paperclip: function (g, ox, oy) {
+      grid(g, ox + 2, oy, [
+        '..kkkk..',
+        '.khhhhk.',
+        'khkkkksk',
+        'khk..khk',
+        'khk.kskk',
+        'khk.khk.',
+        'khk.khk.',
+        'khk.khk.',
+        'khk.khk.',
+        'khkkkhk.',
+        '.khhhsk.',
+        '..kkkk..'
+      ], { k: '#000', h: '#e4e9ee', s: '#8d97a1' });
+    },
     keycard: function (g, ox, oy) {
       r(g, ox + 1, oy + 3, 10, 7, '#000');
       r(g, ox + 2, oy + 4, 8, 5, '#9aa3ad');
@@ -145,6 +238,7 @@
     for (var i = 0; i < PLACEMENTS.length; i++) {
       var p = PLACEMENTS[i];
       if (I.isUsed(p.id)) continue;                                              // подобран — на карте его больше нет
+      if (p.light && !pickupLit(p)) continue;                                    // вне света фонарика предмета не видно
       var sx = Math.round(p.x - cx), sy = Math.round(p.y - cy);
       if (sx < -32 || sy < -32 || sx > sw || sy > sh) continue;
 
