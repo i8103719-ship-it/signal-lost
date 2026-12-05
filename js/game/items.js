@@ -160,6 +160,7 @@
     var running = !!(g && typeof g.isRunning === 'function' && g.isRunning());
     if (!running) clear();                         // игра остановлена: новая партия начнётся с пустого инвентаря
     tryRegisterSave();
+    if (S.inventoryUI && typeof S.inventoryUI.sync === 'function') S.inventoryUI.sync();   // панель слотов (inventory-ui.js)
   }
 
   // ---- Сохранения (этап 3.1) ----
