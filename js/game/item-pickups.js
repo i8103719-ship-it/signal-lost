@@ -14,8 +14,10 @@
 // Первая головоломка (Центральный пост): скрепка (pickup-paperclip-hub, light) лежит на полу, а запертый шкафчик
 // (obstacle 'lockers', id 'locker-main') открывается только со скрепкой в инвентаре; внутри — одна батарейка.
 // Шкафчик доступен тоже только в свете фонарика. Скрепка при открытии не расходуется.
-// Этап 3.10: взаимодействие с закрытым шкафчиком открывает экран взлома (SL.lockpick, js/game/lockpick-ui.js) — пока только
-// интерфейс. Шкафчик при этом остаётся закрытым, батарейка недоступна, пока механика не вызовет SL.lockpick.unlock().
+// Этап 3.10: взаимодействие с закрытым шкафчиком открывает экран взлома (SL.lockpick, js/game/lockpick-ui.js).
+// Этап 3.11: на экране работает мини-игра; успех вызывает SL.lockpick.unlock() → шкафчик открывается и расходуется
+// (once), поэтому мини-игра для него больше не запускается. Без скрепки в инвентаре экран не открывается.
+// Пока батарейка не выдаётся (LOOT_ENABLED = false), скрепка не расходуется — оба пункта запланированы на следующий этап.
 // Новые предметы (definitions) описываются в items.js.
 //
 // API:
@@ -105,6 +107,7 @@
   // ---- Первая головоломка: запертый шкафчик с батарейкой ----
 
   var LOCKER = { id: 'locker-main', obstacle: 'lockers', key: 'paperclip', loot: 'battery' };
+  var LOOT_ENABLED = false;                            // этап 3.11: батарейка пока не выдаётся; true вернёт выдачу из шкафчика
 
   function lockerRect() {
     var list = S.world && S.world.obstacles;
@@ -136,10 +139,16 @@
       onInteract: function (ctx) {
         if (!lockerLit()) return false;                // вне света фонарика действие не выполняется
 
-        // Закрытый шкафчик: открываем экран взлома. Игра встаёт на паузу, шкафчик остаётся закрытым (once не расходуется).
-        // Когда появится механика, она вызовет SL.lockpick.unlock(): экран закроется, и действие повторится с lockerUnlocked.
+        // Закрытый шкафчик: нужна скрепка, иначе только сообщение. Со скрепкой открывается экран взлома: игра встаёт на паузу,
+        // шкафчик остаётся закрытым (once не расходуется). Успех мини-игры вызывает SL.lockpick.unlock(): экран закрывается,
+        // и действие повторяется с lockerUnlocked — шкафчик открыт и расходуется, повторного взлома не будет.
         var L = S.lockpick;
         if (!lockerUnlocked && L && typeof L.open === 'function') {
+          if (!INV.has(LOCKER.key)) {
+            ctx.say(pickMsg('Шкафчик заперт. Нужно что-то тонкое, вроде скрепки.',
+                            'The locker is locked. You need something thin, like a paperclip.'));
+            return false;
+          }
           L.open({
             id: LOCKER.id,
             onUnlock: function () {
@@ -155,6 +164,10 @@
           ctx.say(pickMsg('Шкафчик заперт. Нужно что-то тонкое, вроде скрепки.',
                           'The locker is locked. You need something thin, like a paperclip.'));
           return false;                                // не открыт: once не расходуется
+        }
+        if (!LOOT_ENABLED) {
+          ctx.say(pickMsg('Замок поддался.', 'The lock gives.'));
+          return true;                                 // шкафчик открыт и расходован; выдача предметов — следующий этап
         }
         if (!INV.add(LOCKER.loot)) {
           ctx.say(pickMsg('Инвентарь заполнен', 'Inventory is full'));
