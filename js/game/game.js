@@ -6,6 +6,8 @@
 // Этап 2.5.2: stop() полностью очищает игру (цикл, Canvas, игрок, камера, ввод) — после него возможен новый start().
 // Этап 3.1: при паузе игра просит SL.save сделать автосохранение (сохранять в stop() нельзя: игрок там сбрасывается).
 // Этап 3.2: система взаимодействия (js/game/interact.js) — update и draw в цикле, sync вместе с интерфейсом паузы.
+// Этап 3.6: предметы на карте (js/game/item-pickups.js) рисуются между картой и игроком; инвентарь (js/game/items.js)
+// сбрасывается в sync(), когда игра остановлена.
 
 (function () {
   'use strict';
@@ -230,6 +232,18 @@
     };
 
     window.SL.world.draw(ctx, cam);
+
+    // Этап 3.6: предметы на полу — над картой, под игроком (ошибки гасятся, цикл не страдает).
+    var pickups = window.SL.pickups;
+    if (pickups && typeof pickups.draw === 'function') {
+      try {
+        pickups.draw(ctx, cam);
+      } catch (err) {
+        console.error('[SL.game] Ошибка отрисовки предметов:', err);
+        try { ctx.restore(); } catch (e) { /* состояние контекста не критично */ }
+      }
+    }
+
     window.SL.player.draw(ctx, cam);
 
     var interact = window.SL.interact;
@@ -279,6 +293,16 @@
         I.sync();
       } catch (err) {
         console.error('[SL.game] Ошибка интерфейса взаимодействия:', err);
+      }
+    }
+
+    // Этап 3.6: инвентарь очищается при остановке игры (новая партия — пустой инвентарь).
+    var V = window.SL.inventory;
+    if (V && typeof V.sync === 'function') {
+      try {
+        V.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка инвентаря:', err);
       }
     }
   }
