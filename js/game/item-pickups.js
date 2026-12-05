@@ -13,7 +13,9 @@
 //
 // Первая головоломка (Центральный пост): скрепка (pickup-paperclip-hub, light) лежит на полу, а запертый шкафчик
 // (obstacle 'lockers', id 'locker-main') открывается только со скрепкой в инвентаре; внутри — одна батарейка.
-// Шкафчик доступен тоже только в свете фонарика. Скрепка при открытии не расходуется (мини-игра взлома появится позже).
+// Шкафчик доступен тоже только в свете фонарика. Скрепка при открытии не расходуется.
+// Этап 3.10: взаимодействие с закрытым шкафчиком открывает экран взлома (SL.lockpick, js/game/lockpick-ui.js) — пока только
+// интерфейс. Шкафчик при этом остаётся закрытым, батарейка недоступна, пока механика не вызовет SL.lockpick.unlock().
 // Новые предметы (definitions) описываются в items.js.
 //
 // API:
@@ -119,6 +121,8 @@
     return lit(b.x, b.y, b.w, b.h);
   }
 
+  var lockerUnlocked = false;                          // true только на время вызова из onUnlock (экран взлома → I.trigger)
+
   (function registerLocker() {
     var b = lockerRect();
     if (!ITEMS.has(LOCKER.loot) || !ITEMS.has(LOCKER.key)) return;
@@ -131,7 +135,23 @@
       enabled: lockerLit,                              // в темноте шкафчик не находится
       onInteract: function (ctx) {
         if (!lockerLit()) return false;                // вне света фонарика действие не выполняется
-        if (!INV.has(LOCKER.key)) {
+
+        // Закрытый шкафчик: открываем экран взлома. Игра встаёт на паузу, шкафчик остаётся закрытым (once не расходуется).
+        // Когда появится механика, она вызовет SL.lockpick.unlock(): экран закроется, и действие повторится с lockerUnlocked.
+        var L = S.lockpick;
+        if (!lockerUnlocked && L && typeof L.open === 'function') {
+          L.open({
+            id: LOCKER.id,
+            onUnlock: function () {
+              lockerUnlocked = true;
+              try { I.trigger(); } finally { lockerUnlocked = false; }
+            }
+          });
+          return false;
+        }
+
+        // Запасной путь (экрана взлома нет) и открытие после взлома.
+        if (!lockerUnlocked && !INV.has(LOCKER.key)) {
           ctx.say(pickMsg('Шкафчик заперт. Нужно что-то тонкое, вроде скрепки.',
                           'The locker is locked. You need something thin, like a paperclip.'));
           return false;                                // не открыт: once не расходуется
