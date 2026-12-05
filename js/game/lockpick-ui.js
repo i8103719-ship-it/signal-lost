@@ -1,5 +1,5 @@
 // js/game/lockpick-ui.js
-// SIGNAL LOST — этап 3.10: экран взлома шкафчика (ТОЛЬКО ИНТЕРФЕЙС, механики взлома пока нет).
+// SIGNAL LOST — этап 3.11: экран взлома шкафчика + мини-игра «найти положение скрепки».
 //
 // Отдельный полноэкранный оверлей по образцу инвентаря (inventory-ui.js):
 //   - пока экран открыт, игра стоит на паузе (SL.game.pause / resume): движение и ввод остановлены,
@@ -8,14 +8,21 @@
 //     (низкое разрешение + image-rendering: pixelated, как остальной арт проекта);
 //   - кнопка ВЫХОД (правый верхний угол) закрывает экран и возвращает игру. Escape делает то же самое.
 //
-// Что здесь НЕТ (появится на следующем этапе): подбор штифтов, ввод, таймер, успех / провал.
-// Точка подключения механики — SL.lockpick.unlock(): закрывает экран и вызывает onUnlock из open().
-// Сейчас её никто не вызывает.
+// Мини-игра (этап 3.11), управление только касаниями (на компьютере — мышью):
+//   - у замка есть скрытая «правильная точка» внутри цилиндра (случайная, одна на шкафчик за сессию);
+//   - игрок берёт скрепку из лотка (или касается замка) и ведёт её пальцем — остриё скрепки приподнято над пальцем;
+//   - отпустил остриё внутри цилиндра → попытка. Мимо — короткая реакция замка (тряска, красная вспышка, «ЗАКЛИНИЛО»);
+//     в точку (допуск TOLERANCE) — лампа зеленеет, «ОТКРЫТО», затем вызывается unlock();
+//   - отпустил вне цилиндра — скрепка просто возвращается в лоток, попытка не засчитывается;
+//   - вибрация (Android) подсказывает «тепло»: чем ближе остриё к точке, тем сильнее короткий импульс.
+// Скрепка не расходуется, батарейка здесь не выдаётся (это решает владелец замка в onUnlock).
+// Точка подключения — SL.lockpick.unlock(): закрывает экран и вызывает onUnlock из open().
 //
 // API:
 //   SL.lockpick.open(opts)  — открыть экран; opts: { id, onUnlock }. true, если экран открылся
 //   SL.lockpick.close()     — закрыть без результата (кнопка ВЫХОД). true, если состояние изменилось
-//   SL.lockpick.unlock()    — закрыть и сообщить владельцу замка (onUnlock). Для будущей механики
+//   SL.lockpick.unlock()    — закрыть и сообщить владельцу замка (onUnlock). Вызывается при успехе мини-игры
+//   SL.lockpick.target(id)  — скрытая точка замка { x, y } в координатах рисунка (для автотестов)
 //   SL.lockpick.isOpen()    — открыт ли экран
 //   SL.lockpick.sync()      — привести интерфейс в соответствие с игрой (вызывает SL.game при start / stop / pause / resume)
 //   SL.lockpick.render()    — обновить тексты (язык RU / EN берётся из настроек)
@@ -33,12 +40,14 @@
 
   var TXT = {
     ru: {
-      title: 'ЗАМОК ШКАФЧИКА', status: 'ЗАПЕРТО', exit: 'ВЫХОД', exitLabel: 'Выйти из мини-игры',
-      tool: 'ИНСТРУМЕНТ', note: 'Взлом пока недоступен.'
+      title: 'ЗАМОК ШКАФЧИКА', status: 'ЗАПЕРТО', jam: 'ЗАКЛИНИЛО', opened: 'ОТКРЫТО',
+      exit: 'ВЫХОД', exitLabel: 'Выйти из мини-игры',
+      tool: 'ИНСТРУМЕНТ', note: 'Тяни скрепку в замок и отпусти.'
     },
     en: {
-      title: 'LOCKER LOCK', status: 'LOCKED', exit: 'EXIT', exitLabel: 'Leave the mini-game',
-      tool: 'TOOL', note: 'Lock picking is not available yet.'
+      title: 'LOCKER LOCK', status: 'LOCKED', jam: 'JAMMED', opened: 'OPEN',
+      exit: 'EXIT', exitLabel: 'Leave the mini-game',
+      tool: 'TOOL', note: 'Drag the clip into the lock, then let go.'
     }
   };
 
@@ -46,9 +55,29 @@
   var LOCK_W = 176, LOCK_H = 128;
   var CLIP_W = 64, CLIP_H = 96;
 
+  // Геометрия мини-игры в «пикселях арта» замка (см. drawLock: цилиндр cx = 88, cy = 71, лицо rf = 23).
+  var FACE = { x: 88, y: 71, r: 23 };     // лицо цилиндра: сюда нужно привести остриё скрепки
+  var TARGET_R = 16;                      // правильная точка выбирается не дальше этого радиуса от центра
+  var TOLERANCE = 5.5;                    // допуск попадания (радиус), px арта
+  var WARM_R = 14;                        // ближе этого расстояния телефон отзывается вибрацией
+  var CLIP_SCALE = 0.5;                   // размер скрепки в руке относительно масштаба замка
+  var CLIP_TIP = { x: 28, y: 26 };        // остриё скрепки в её рисунке (drawClip: конец внутреннего хвоста)
+  var CLIP_HOLD = { x: 34, y: 78 };       // точка рисунка, которую «держит» палец (нижний изгиб)
+  var WRONG_MS = 380;                     // длительность реакции замка на неверное положение
+  var OPEN_MS = 700;                      // пауза «замок открылся» перед закрытием экрана
+
   var ui = null;            // созданные DOM-узлы
   var isOpen = false;
   var current = null;       // { id, onUnlock } открытого замка
+
+  var targets = {};         // id замка → скрытая точка { x, y }; живёт до перезагрузки страницы
+  var drag = null;          // { pid } пока скрепка в руке
+  var tip = null;           // остриё скрепки в координатах рисунка замка
+  var statusKey = 'status'; // какой текст показывает строка состояния: status / jam / opened
+  var busy = false;         // идёт реакция замка: ввод игнорируется
+  var finishing = false;    // замок открыт, ждём закрытия экрана: выход заблокирован
+  var timers = [];
+  var lastBuzz = 0;
 
   function lang() {
     try { return S.settings && S.settings.get().lang === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; }
@@ -378,6 +407,151 @@
     g.fillRect(Math.round(z[0]), Math.round(z[1]), 1, 1);
   }
 
+  // Лампа состояния над цилиндром: красная — заперто, зелёная — открыто. Рисуется поверх готового арта.
+  function paintLamp(open) {
+    if (!ui) return;
+    var g = ui.lockCv.getContext('2d');
+    var c = open ? ['#06210f', '#3ddc6a', '#c8ffd8'] : ['#4a0d12', '#ff3b30', '#ffb4aa'];
+    g.fillStyle = '#000'; g.fillRect(83, 34, 11, 5);
+    g.fillStyle = c[0]; g.fillRect(84, 35, 9, 3);
+    g.fillStyle = c[1]; g.fillRect(85, 36, 7, 1);
+    g.fillStyle = c[2]; g.fillRect(86, 36, 2, 1);
+  }
+
+  // =====================================================================
+  // Мини-игра: найти положение скрепки внутри замка
+  // =====================================================================
+
+  function later(fn, ms) { timers.push(setTimeout(fn, ms)); }
+  function clearTimers() { while (timers.length) clearTimeout(timers.pop()); }
+
+  function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* вибрация необязательна */ }
+  }
+
+  // Скрытая точка замка: случайная внутри TARGET_R, одна на шкафчик, пока страница не перезагружена.
+  function secret(id) {
+    var key = id || '';
+    if (!targets[key]) {
+      var a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * TARGET_R;
+      targets[key] = { x: FACE.x + Math.cos(a) * d, y: FACE.y + Math.sin(a) * d };
+    }
+    return targets[key];
+  }
+
+  function dist(a, b) { var dx = a.x - b.x, dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); }
+  function inFace(p) { return dist(p, FACE) <= FACE.r; }
+
+  // Где рисунок замка на экране (canvas растянут с object-fit: contain, поэтому по краям могут быть поля).
+  function lockMetrics() {
+    var r = ui.lockCv.getBoundingClientRect();
+    var k = Math.min(r.width / LOCK_W, r.height / LOCK_H) || 1;
+    return { k: k, ox: r.left + (r.width - LOCK_W * k) / 2, oy: r.top + (r.height - LOCK_H * k) / 2 };
+  }
+
+  function showClip(on) {
+    ui.pickCv.classList.toggle('is-on', on);
+    ui.clipCv.classList.toggle('is-lifted', on);
+  }
+
+  // Скрепка в руке: палец держит нижний изгиб, остриё выше пальца (его не закрывает рука).
+  function moveClip(cx, cy) {
+    var m = lockMetrics(), s = m.k * CLIP_SCALE, pk = ui.pickCv;
+    pk.style.width = (CLIP_W * s) + 'px';
+    pk.style.height = (CLIP_H * s) + 'px';
+    pk.style.left = (cx - CLIP_HOLD.x * s) + 'px';
+    pk.style.top = (cy - CLIP_HOLD.y * s) + 'px';
+    var tx = cx + (CLIP_TIP.x - CLIP_HOLD.x) * s, ty = cy + (CLIP_TIP.y - CLIP_HOLD.y) * s;
+    tip = { x: (tx - m.ox) / m.k, y: (ty - m.oy) / m.k };
+  }
+
+  // «Тепло»: чем ближе остриё к скрытой точке, тем сильнее короткий импульс вибрации.
+  function warm() {
+    if (!tip || !current || !inFace(tip)) return;
+    var d = dist(tip, secret(current.id));
+    if (d > WARM_R) return;
+    var t = Date.now();
+    if (t - lastBuzz < 130) return;
+    lastBuzz = t;
+    buzz(d <= TOLERANCE + 3 ? 22 : 9);
+  }
+
+  function onDown(e) {
+    if (!isOpen || busy || finishing || drag) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    drag = { pid: e.pointerId };
+    try { ui.body.setPointerCapture(e.pointerId); } catch (err) { /* без захвата тоже работает */ }
+    e.preventDefault();
+    showClip(true);
+    moveClip(e.clientX, e.clientY);
+  }
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    moveClip(e.clientX, e.clientY);
+    warm();
+  }
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    moveClip(e.clientX, e.clientY);
+    drag = null;
+    try { ui.body.releasePointerCapture(e.pointerId); } catch (err) { /* уже отпущен */ }
+    if (tip && inFace(tip)) attempt(); else showClip(false);     // мимо замка — скрепка просто возвращается в лоток
+  }
+  function onCancel(e) {
+    if (!drag || e.pointerId !== drag.pid) return;
+    drag = null;
+    showClip(false);
+  }
+
+  function attempt() {
+    if (!current) return;
+    busy = true;
+    clickSound();
+    if (dist(tip, secret(current.id)) <= TOLERANCE) solved(); else wrong();
+  }
+
+  // Неверное положение: короткая реакция замка (тряска, красная вспышка, «ЗАКЛИНИЛО»), затем всё возвращается.
+  function wrong() {
+    statusKey = 'jam';
+    ui.status.textContent = T().jam;
+    ui.scene.classList.add('is-wrong');
+    ui.pickCv.classList.add('is-wrong');
+    buzz(70);
+    later(function () {
+      ui.scene.classList.remove('is-wrong');
+      ui.pickCv.classList.remove('is-wrong');
+      showClip(false);
+      statusKey = 'status';
+      ui.status.textContent = T().status;
+      busy = false;
+    }, WRONG_MS);
+  }
+
+  // Верное положение: замок открывается, через OPEN_MS экран закрывается и владелец замка получает onUnlock.
+  function solved() {
+    finishing = true;
+    statusKey = 'opened';
+    ui.status.textContent = T().opened;
+    ui.root.classList.add('is-open');
+    ui.scene.classList.add('is-open');
+    paintLamp(true);
+    buzz([30, 40, 70]);
+    later(function () { api.unlock(); }, OPEN_MS);
+  }
+
+  // Возвращает мини-игру в исходное состояние (при открытии, закрытии и остановке игры снаружи).
+  function resetRun() {
+    clearTimers();
+    drag = null; tip = null; busy = false; finishing = false; statusKey = 'status';
+    if (!ui) return;
+    ui.root.classList.remove('is-open');
+    ui.scene.classList.remove('is-wrong', 'is-open');
+    ui.pickCv.classList.remove('is-on', 'is-wrong');
+    ui.clipCv.classList.remove('is-lifted');
+    paintLamp(false);
+    ui.status.textContent = T().status;
+  }
+
   // =====================================================================
   // Интерфейс
   // =====================================================================
@@ -443,18 +617,34 @@
     body.appendChild(side);
     card.appendChild(head);
     card.appendChild(body);
+
+    // Скрепка в руке (этап 3.11): копия рисунка из лотка, следует за пальцем поверх всего экрана.
+    var pickCv = el('canvas', 'sl-lp__pick');
+    pickCv.width = CLIP_W;
+    pickCv.height = CLIP_H;
+    pickCv.setAttribute('aria-hidden', 'true');
+
     root.appendChild(alarm);
     root.appendChild(card);
+    root.appendChild(pickCv);
 
     drawLock(lockCv);
     drawClip(clipCv);
+    pickCv.getContext('2d').drawImage(clipCv, 0, 0);
 
-    press(exitBtn, function () { clickSound(); api.close(); });
+    press(exitBtn, function () { if (finishing) return; clickSound(); api.close(); });
+
+    body.addEventListener('pointerdown', onDown);
+    body.addEventListener('pointermove', onMove);
+    body.addEventListener('pointerup', onUp);
+    body.addEventListener('pointercancel', onCancel);
+    body.addEventListener('lostpointercapture', onCancel);
     root.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
     document.body.appendChild(root);
     ui = {
       root: root, title: title, status: status, exitBtn: exitBtn, exitText: exitText,
+      body: body, scene: scene, pickCv: pickCv,
       lockCv: lockCv, clipCv: clipCv, toolLabel: toolLabel, toolName: toolName, note: note
     };
     return true;
@@ -464,7 +654,7 @@
     if (!ui) return;
     var t = T();
     ui.title.textContent = t.title;
-    ui.status.textContent = t.status;
+    ui.status.textContent = t[statusKey] || t.status;
     ui.exitText.textContent = t.exit;
     ui.exitBtn.setAttribute('aria-label', t.exitLabel);
     ui.toolLabel.textContent = t.tool;
@@ -492,7 +682,7 @@
     var pau = run && paused();
     var wasOpen = isOpen;
     var id = current ? current.id : null;
-    if (isOpen && !(run && pau)) { isOpen = false; current = null; }   // игру остановили или возобновили снаружи — экран закрывается
+    if (isOpen && !(run && pau)) { isOpen = false; current = null; resetRun(); }   // игру остановили или возобновили снаружи — экран закрывается
     if (!ui) return;
 
     ui.root.classList.toggle('is-on', isOpen);
@@ -514,6 +704,7 @@
       isOpen = true;                                     // до pause(): sync внутри pause() покажет экран
       var ok = game().pause();
       if (ok === false) { isOpen = false; current = null; return false; }
+      resetRun();                                        // каждое открытие — с чистого листа (скрытая точка замка остаётся прежней)
       render();
       try { ui.exitBtn.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
       emit(true, current ? current.id : '');
@@ -524,12 +715,13 @@
       isOpen = false;                                    // до resume(): sync внутри resume() скроет экран
       var id = current ? current.id : '';
       current = null;
+      resetRun();
       if (running() && paused()) game().resume();
       sync();
       emit(false, id);
       return true;
     },
-    // Для будущей механики: замок вскрыт. Экран закрывается, игра продолжается, затем вызывается onUnlock владельца замка.
+    // Замок вскрыт (мини-игра, этап 3.11). Экран закрывается, игра продолжается, затем вызывается onUnlock владельца замка.
     unlock: function () {
       if (!isOpen) return false;
       var cb = current ? current.onUnlock : null;
@@ -540,6 +732,10 @@
       return true;
     },
     isOpen: function () { return isOpen; },
+    target: function (id) {
+      var t = secret(typeof id === 'string' ? id : (current ? current.id : ''));
+      return { x: t.x, y: t.y };
+    },
     sync: sync,
     render: render
   };
@@ -549,9 +745,9 @@
     if (e.repeat || !isOpen || e.key !== 'Escape') return;
     e.stopImmediatePropagation();
     e.preventDefault();
-    api.close();
+    if (!finishing) api.close();                         // пока замок открывается, выход заблокирован
   }, true);
 
   S.lockpick = api;
-  if (window.console && console.info) console.info('[SL] экран взлома 3.10 загружен');
+  if (window.console && console.info) console.info('[SL] экран взлома 3.11 загружен');
 })(window.SL = window.SL || {});
