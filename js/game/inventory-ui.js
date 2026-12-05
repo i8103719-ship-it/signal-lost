@@ -20,6 +20,8 @@
 //   SL.inventoryUI.sync()                       — привести интерфейс в соответствие с игрой
 //                                                 (его вызывает SL.inventory.sync на start / stop / pause / resume)
 //   SL.inventoryUI.render()                     — перерисовать слоты и описание
+// Этап 3.9: для предмета с действием «использовать» (SL.items.canUse, например батарейка) в описании появляется кнопка
+// «Использовать» — она вызывает SL.inventory.use(id); результат (сообщение) показывается под описанием.
 // Языки RU / EN берутся из настроек. Стили — inventory.css. Обычный скрипт, без ES-модулей.
 
 (function (S) {
@@ -35,12 +37,12 @@
     ru: {
       bag: 'Рюкзак', title: 'ИНВЕНТАРЬ', close: 'Закрыть',
       pick: 'Выберите предмет', pickDesc: 'Коснитесь ячейки, чтобы увидеть описание.',
-      empty: 'Пусто', emptyDesc: 'Ячейка свободна.', type: 'Тип', qty: 'Количество'
+      empty: 'Пусто', emptyDesc: 'Ячейка свободна.', type: 'Тип', qty: 'Количество', use: 'Использовать'
     },
     en: {
       bag: 'Backpack', title: 'INVENTORY', close: 'Close',
       pick: 'Select an item', pickDesc: 'Tap a slot to see its description.',
-      empty: 'Empty', emptyDesc: 'The slot is free.', type: 'Type', qty: 'Quantity'
+      empty: 'Empty', emptyDesc: 'The slot is free.', type: 'Type', qty: 'Quantity', use: 'Use'
     }
   };
   var TYPE = {
@@ -54,6 +56,7 @@
   var ui = null;            // созданные DOM-узлы
   var isOpen = false;
   var selected = 0;
+  var status = null;        // сообщение о результате «Использовать» ({ ru, en } или null), очищается при смене выбора
 
   function lang() {
     try { return S.settings && S.settings.get().lang === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; }
@@ -171,6 +174,13 @@
     info.appendChild(name);
     info.appendChild(meta);
     info.appendChild(desc);
+    var useBtn = el('button', 'sl-bag__use');
+    useBtn.type = 'button';
+    var statusEl = el('div', 'sl-bag__status');
+    statusEl.setAttribute('role', 'status');
+    statusEl.setAttribute('aria-live', 'polite');
+    info.appendChild(useBtn);
+    info.appendChild(statusEl);
     detail.appendChild(pic);
     detail.appendChild(info);
 
@@ -182,6 +192,7 @@
 
     press(btn, function () { clickSound(); api.open(); });
     press(closeBtn, function () { clickSound(); api.close(); });
+    press(useBtn, function () { clickSound(); api.useSelected(); });
     panel.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
     document.body.appendChild(btn);
@@ -189,7 +200,8 @@
 
     ui = {
       btn: btn, count: count, panel: panel, title: title, headCount: headCount, closeBtn: closeBtn,
-      slots: slots, picCv: picCv, pic: pic, name: name, meta: meta, desc: desc
+      slots: slots, picCv: picCv, pic: pic, name: name, meta: meta, desc: desc,
+      useBtn: useBtn, status: statusEl
     };
     return true;
   }
@@ -244,6 +256,13 @@
       ui.meta.textContent = '';
       ui.desc.textContent = list.length ? t.emptyDesc : t.pickDesc;
     }
+
+    // Кнопка «Использовать» — только у предметов с действием; сообщение о результате — под ней.
+    var usable = !!(sel && S.items.canUse && S.items.canUse(sel));
+    ui.useBtn.textContent = t.use;
+    ui.useBtn.classList.toggle('is-show', usable);
+    ui.useBtn.disabled = !usable;
+    ui.status.textContent = status ? (status[lang()] || status.ru || status.en || '') : '';
   }
 
   // ---- Состояние ----
@@ -283,6 +302,7 @@
       var ok = game().pause();
       if (ok === false) { isOpen = false; return false; }
       selected = firstFilled();
+      status = null;
       render();
       try { ui.closeBtn.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
       return true;
@@ -299,8 +319,19 @@
     select: function (i) {
       if (typeof i !== 'number' || i < 0 || i >= capacity() || Math.floor(i) !== i) return false;
       selected = i;
+      status = null;
       render();
       return true;
+    },
+    // Использовать выбранный предмет (кнопка «Использовать»). Возвращает результат SL.inventory.use или null.
+    useSelected: function () {
+      if (!isOpen || !S.inventory || !S.inventory.use) return null;
+      var item = S.inventory.list()[selected] || null;
+      if (!item || !(S.items.canUse && S.items.canUse(item))) return null;
+      var res = S.inventory.use(item);
+      status = res.msg;
+      render();
+      return res;
     },
     sync: sync,
     render: render
