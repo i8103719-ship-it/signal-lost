@@ -147,9 +147,12 @@
     radius: 30,
     cooldown: 450,
     label: function () {
+      // Мини-игра «Стабилизация напряжения» (js/game/voltage-ui.js) открывается с рубильника; без неё — прежнее переключение света.
+      if (S.voltage && typeof S.voltage.open === 'function') return { ru: 'Стабилизировать напряжение', en: 'Stabilize voltage' };
       return on ? { ru: 'Выключить свет', en: 'Turn off the lights' } : { ru: 'Включить свет', en: 'Turn on the lights' };
     },
     onInteract: function (ctx) {
+      if (S.voltage && typeof S.voltage.open === 'function') return S.voltage.open();   // свет здесь не меняется: toggle() / set() остались для будущей механики
       if (!toggle()) return false;
       ctx.say(on ? MSG_ON : MSG_OFF);
       return true;
