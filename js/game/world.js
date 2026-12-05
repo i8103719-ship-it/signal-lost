@@ -46,35 +46,463 @@ var obstacles = [
 
 var colliders = walls.concat(obstacles);
 
+// ---- Пол (этап 3.4.1) ----
+// Весь пол рисуется один раз в отдельный холст, в кадре — один drawImage.
+// У каждого слоя свой фиксированный seed: рисунок одинаков при каждом запуске,
+// а правка одного слоя не сдвигает остальные.
+
+// Тона панелей (RGB): графит с лёгким тёплым или холодным оттенком.
+var SLAB_TONES = [
+  [17, 19, 22], [19, 21, 24], [15, 17, 20], [20, 21, 23],
+  [18, 18, 20], [16, 19, 21], [21, 23, 26], [14, 15, 18]
+];
+
+var SLAB_ROWS = [112, 96, 144, 96, 128];   // в сумме 576 — вся высота пола
+var SLAB_WIDTHS = [112, 128, 160, 176, 208];
+
+function randInt(rnd, a, b) {
+  return a + Math.floor(rnd() * (b - a + 1));
+}
+
+function px(g, x, y, w, h, color) {
+  g.fillStyle = color;
+  g.fillRect(x, y, w, h);
+}
+
+// Раскладка панелей: ряды одной высоты, ширины и стыки в соседних рядах разные.
+function layoutSlabs() {
+  var rnd = mulberry32(9009);
+  var slabs = [];
+
+  var y = WALL;
+
+  for (var row = 0; row < SLAB_ROWS.length; row++) {
+    var x = WALL - randInt(rnd, 0, 5) * 16;
+
+    while (x < WIDTH - WALL) {
+      var w = SLAB_WIDTHS[randInt(rnd, 0, SLAB_WIDTHS.length - 1)];
+      var x0 = Math.max(x, WALL);
+      var x1 = Math.min(x + w, WIDTH - WALL);
+
+      if (x1 > x0) {
+        slabs.push({
+          x: x0,
+          y: y,
+          w: x1 - x0,
+          h: SLAB_ROWS[row],
+          tone: SLAB_TONES[randInt(rnd, 0, SLAB_TONES.length - 1)]
+        });
+      }
+
+      x += w;
+    }
+
+    y += SLAB_ROWS[row];
+  }
+
+  return slabs;
+}
+
+// Основа бетона: тон панели + крупные размытые неоднородности + зерно.
+// Пиксели пишутся напрямую в ImageData — это быстрее сотен тысяч fillRect.
+function paintConcrete(g, slabs) {
+  var rnd = mulberry32(4101);
+  var img = g.createImageData(WIDTH, HEIGHT);
+  var data = img.data;
+  var CELL = 24;
+  var gw = Math.ceil(WIDTH / CELL) + 2;
+  var gh = Math.ceil(HEIGHT / CELL) + 2;
+  var noise = [];
+  var i, x, y;
+
+  for (i = 0; i < gw * gh; i++) noise.push(rnd() * 2 - 1);
+
+  // Плавный шум по редкой сетке.
+  function mottle(mx, my) {
+    var fx = mx / CELL;
+    var fy = my / CELL;
+    var ix = Math.floor(fx);
+    var iy = Math.floor(fy);
+    var tx = fx - ix;
+    var ty = fy - iy;
+    var k = iy * gw + ix;
+    var top = noise[k] + (noise[k + 1] - noise[k]) * tx;
+    var bot = noise[k + gw] + (noise[k + gw + 1] - noise[k + gw]) * tx;
+    return top + (bot - top) * ty;
+  }
+
+  for (i = 3; i < data.length; i += 4) data[i] = 255;
+
+  for (i = 0; i < slabs.length; i++) {
+    var s = slabs[i];
+
+    for (y = s.y; y < s.y + s.h; y++) {
+      for (x = s.x; x < s.x + s.w; x++) {
+        // Шум считается блоками 2×2 — пятна остаются «пиксельными».
+        var d = Math.round(mottle(x & ~1, y & ~1) * 2.5);
+        var grain = rnd();
+
+        if (grain < 0.035) d -= 4;
+        else if (grain < 0.06) d += 4;
+        else if (grain < 0.063) d += 9;
+        else if (grain < 0.25) d -= 1;
+        else if (grain > 0.82) d += 1;
+
+        var o = (y * WIDTH + x) * 4;
+        data[o]     = s.tone[0] + d;
+        data[o + 1] = s.tone[1] + d;
+        data[o + 2] = s.tone[2] + d;
+      }
+    }
+  }
+
+  g.putImageData(img, 0, 0);
+}
+
+// Швы: тёмная канавка 2px и светлая фаска у соседней панели, местами забитые грязью.
+function paintSeams(g, slabs) {
+  var rnd = mulberry32(5202);
+
+  function seam(x, y, len, vertical) {
+    function part(off, from, n, thick, color) {
+      if (vertical) px(g, x + off, y + from, thick, n, color);
+      else px(g, x + from, y + off, n, thick, color);
+    }
+
+    part(-1, 0, len, 2, '#050607');
+
+    // Фаска идёт отрезками разной яркости — край бетона стёрт неравномерно.
+    for (var i = 0; i < len;) {
+      var n = Math.min(randInt(rnd, 5, 22), len - i);
+      var a = (0.04 + rnd() * 0.11).toFixed(3);
+      part(1, i, n, 1, 'rgba(150, 162, 172, ' + a + ')');
+      part(-2, i, n, 1, 'rgba(0, 0, 0, 0.22)');
+      i += n;
+    }
+
+    for (var k = 0; k < len; k += randInt(rnd, 7, 26)) {
+      var side = rnd() < 0.5 ? -2 : 1;
+      part(side, k, Math.min(randInt(rnd, 1, 3), len - k), 1, '#060708');
+    }
+  }
+
+  for (var i = 0; i < slabs.length; i++) {
+    var s = slabs[i];
+    if (s.y > WALL) seam(s.x, s.y, s.w, false);
+    if (s.x > WALL) seam(s.x, s.y, s.h, true);
+  }
+}
+
+// Грязь: рваные пятна из отдельных пиксельных блоков, гуще к центру.
+function dirtPatch(g, rnd, cx, cy, rx, ry, color) {
+  var count = Math.floor(rx * ry / 5);
+
+  for (var i = 0; i < count; i++) {
+    var a = rnd() * Math.PI * 2;
+    var d = rnd() * rnd() + rnd() * 0.35;
+    var x = Math.round(cx + Math.cos(a) * rx * d);
+    var y = Math.round(cy + Math.sin(a) * ry * d);
+    px(g, x, y, rnd() < 0.3 ? 2 : 1, rnd() < 0.25 ? 2 : 1, color);
+  }
+}
+
+function paintDirt(g) {
+  var rnd = mulberry32(6303);
+  var colors = [
+    'rgba(0, 0, 0, 0.34)',
+    'rgba(58, 44, 26, 0.34)',
+    'rgba(44, 50, 36, 0.30)'
+  ];
+  var i;
+
+  // Разбросанные пятна по сетке с дрожанием: без скоплений и без видимого повтора.
+  for (var gy = 0; gy < 4; gy++) {
+    for (var gx = 0; gx < 6; gx++) {
+      if (rnd() < 0.2) continue;
+      dirtPatch(g, rnd,
+        WALL + gx * 149 + randInt(rnd, 10, 138),
+        WALL + gy * 144 + randInt(rnd, 10, 133),
+        randInt(rnd, 10, 30), randInt(rnd, 7, 20),
+        colors[randInt(rnd, 0, colors.length - 1)]);
+    }
+  }
+
+  // Вдоль стен грязь не убирали — там её больше.
+  for (i = 0; i < 26; i++) {
+    var horizontal = rnd() < 0.6;
+    var far = rnd() < 0.5;
+    var x = horizontal ? randInt(rnd, WALL, WIDTH - WALL)
+      : (far ? WIDTH - WALL - 5 : WALL + 5);
+    var y = horizontal ? (far ? HEIGHT - WALL - 5 : WALL + 7)
+      : randInt(rnd, WALL, HEIGHT - WALL);
+    dirtPatch(g, rnd, x, y,
+      horizontal ? randInt(rnd, 18, 42) : randInt(rnd, 7, 12),
+      horizontal ? randInt(rnd, 7, 12) : randInt(rnd, 18, 42),
+      colors[randInt(rnd, 0, 1)]);
+  }
+}
+
+// Масляное пятно неправильной формы с брызгами и тусклым отблеском.
+function oilStain(g, rnd, cx, cy, rx, ry) {
+  var p1 = rnd() * 6.28;
+  var p2 = rnd() * 6.28;
+  var x, y, i;
+
+  for (y = -ry - 4; y <= ry + 4; y++) {
+    for (x = -rx - 4; x <= rx + 4; x++) {
+      var a = Math.atan2(y / ry, x / rx);
+      var edge = 1 + Math.sin(a * 3 + p1) * 0.17 + Math.sin(a * 5 + p2) * 0.11;
+      var d = Math.sqrt((x * x) / (rx * rx) + (y * y) / (ry * ry)) / edge;
+
+      if (d < 0.62) px(g, cx + x, cy + y, 1, 1, 'rgba(2, 3, 4, 0.78)');
+      else if (d < 0.9) px(g, cx + x, cy + y, 1, 1, 'rgba(10, 7, 3, 0.62)');
+      else if (d < 1.12 && rnd() < 0.5) px(g, cx + x, cy + y, 1, 1, 'rgba(48, 34, 14, 0.42)');
+    }
+  }
+
+  var sx = cx - Math.round(rx * 0.35);
+  var sy = cy - Math.round(ry * 0.3);
+  px(g, sx, sy, Math.max(2, Math.round(rx * 0.3)), 1, 'rgba(112, 138, 152, 0.34)');
+  px(g, sx - 1, sy + 1, 2, 1, 'rgba(140, 122, 86, 0.30)');
+  px(g, sx + Math.round(rx * 0.6), sy + Math.round(ry * 0.7), 2, 1, 'rgba(112, 138, 152, 0.18)');
+
+  var drops = randInt(rnd, 4, 10);
+
+  for (i = 0; i < drops; i++) {
+    var ang = rnd() * Math.PI * 2;
+    var dist = 1.15 + rnd() * 0.9;
+    var size = rnd() < 0.3 ? 2 : 1;
+    px(g,
+      Math.round(cx + Math.cos(ang) * rx * dist),
+      Math.round(cy + Math.sin(ang) * ry * dist),
+      size, size, 'rgba(2, 3, 3, 0.7)');
+  }
+}
+
+function paintOil(g) {
+  var rnd = mulberry32(7404);
+
+  // Крупные пятна — там, где масло уместно: у генератора, ящиков и барьера.
+  var spots = [
+    [758, 207, 17, 10], [834, 214, 9, 6], [716, 168, 8, 7],
+    [742, 450, 13, 9], [214, 407, 15, 8],
+    [188, 196, 7, 5], [520, 330, 10, 7], [404, 540, 6, 4], [884, 320, 8, 11]
+  ];
+
+  for (var i = 0; i < spots.length; i++) {
+    oilStain(g, rnd, spots[i][0], spots[i][1], spots[i][2], spots[i][3]);
+  }
+
+  // Цепочка капель от генератора.
+  var x = 748;
+  var y = 220;
+
+  for (var k = 0; k < 13; k++) {
+    x -= randInt(rnd, 7, 13);
+    y += randInt(rnd, 1, 7);
+    var size = rnd() < 0.35 ? 2 : 1;
+    px(g, x, y, size + 1, size, 'rgba(2, 3, 3, 0.65)');
+  }
+}
+
+// Потёртости: натоптанные дорожки, царапины, следы волочения и колёс.
+function paintWear(g) {
+  var rnd = mulberry32(8505);
+  var i, k, t;
+
+  // Дорожки: редкие светлые пиксели вдоль обычных маршрутов.
+  var paths = [
+    [480, 320, 480, 112], [480, 320, 560, 462], [480, 320, 730, 216], [480, 320, 150, 250]
+  ];
+
+  for (i = 0; i < paths.length; i++) {
+    var p = paths[i];
+
+    for (k = 0; k < 520; k++) {
+      t = rnd();
+      var x = p[0] + (p[2] - p[0]) * t + (rnd() - rnd()) * 22;
+      var y = p[1] + (p[3] - p[1]) * t + (rnd() - rnd()) * 22;
+      px(g, Math.round(x), Math.round(y), rnd() < 0.2 ? 2 : 1, 1, 'rgba(138, 142, 146, 0.10)');
+    }
+  }
+
+  // Группы коротких царапин с разным направлением.
+  for (i = 0; i < 46; i++) {
+    var cx = randInt(rnd, WALL + 16, WIDTH - WALL - 16);
+    var cy = randInt(rnd, WALL + 16, HEIGHT - WALL - 16);
+    var slope = rnd() * 1.4 - 0.7;
+    var lines = randInt(rnd, 1, 4);
+
+    for (k = 0; k < lines; k++) {
+      var len = randInt(rnd, 4, 15);
+      var ox = cx + randInt(rnd, -5, 5);
+      var oy = cy + k * 3;
+      var color = rnd() < 0.7 ? 'rgba(130, 140, 148, 0.16)' : 'rgba(0, 0, 0, 0.45)';
+
+      for (t = 0; t < len; t++) {
+        if (rnd() < 0.15) continue;
+        px(g, ox + t, Math.round(oy + t * slope), 1, 1, color);
+      }
+    }
+  }
+
+  // Прерывистые дуги — тут что-то тащили или катили тележку.
+  function drag(x0, y0, x1, y1, bend, gap) {
+    var steps = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)));
+
+    for (var s = 0; s <= steps; s++) {
+      var u = s / steps;
+      var dx = Math.round(x0 + (x1 - x0) * u);
+      var dy = Math.round(y0 + (y1 - y0) * u + Math.sin(u * Math.PI) * bend);
+
+      if (rnd() < 0.72) px(g, dx, dy, 1, 2, 'rgba(0, 0, 0, 0.32)');
+      if (rnd() < 0.5) px(g, dx, dy + gap, 1, 2, 'rgba(0, 0, 0, 0.28)');
+    }
+  }
+
+  drag(330, 190, 470, 172, 14, 11);
+  drag(660, 372, 768, 424, -12, 13);
+  drag(112, 470, 236, 508, 8, 9);
+}
+
+// Трещина — случайное блуждание с изломами; под тёмной линией светлая кромка.
+function crack(g, rnd, x, y, angle, len, width, branches) {
+  var turn = 0;
+
+  for (var i = 0; i < len; i++) {
+    if (i % 5 === 0) turn = (rnd() - 0.5) * 1.5;
+
+    var a = angle + turn + (rnd() - 0.5) * 0.7;
+    x += Math.cos(a);
+    y += Math.sin(a);
+    angle += (rnd() - 0.5) * 0.12;
+
+    var ix = Math.round(x);
+    var iy = Math.round(y);
+
+    if (ix < WALL || iy < WALL || ix >= WIDTH - WALL || iy >= HEIGHT - WALL) break;
+
+    var w = (width > 1 && i > len * 0.15 && i < len * 0.65) ? 2 : 1;
+
+    px(g, ix, iy + 1, 1, 1, 'rgba(128, 138, 146, 0.17)');
+    px(g, ix, iy, w, 1, i > len * 0.85 ? 'rgba(2, 3, 4, 0.6)' : '#030405');
+
+    if (branches > 0 && i > 6 && rnd() < 0.045) {
+      branches--;
+      crack(g, rnd, x, y,
+        angle + (rnd() < 0.5 ? -1 : 1) * (0.6 + rnd() * 0.6),
+        Math.floor((len - i) * (0.25 + rnd() * 0.35)), 1, 0);
+    }
+  }
+}
+
+function paintCracks(g) {
+  var rnd = mulberry32(9606);
+  var i;
+
+  // Крупные ветвящиеся трещины: x, y, направление, длина.
+  var big = [
+    [292, 40, 1.75, 120], [610, 190, 0.5, 96], [926, 300, 3.0, 110],
+    [150, 590, -1.1, 104], [400, 370, 2.4, 84], [700, 520, 0.15, 90]
+  ];
+
+  for (i = 0; i < big.length; i++) {
+    crack(g, rnd, big[i][0], big[i][1], big[i][2], big[i][3], 2, 3);
+  }
+
+  // Средние и волосяные.
+  for (i = 0; i < 22; i++) {
+    crack(g, rnd,
+      randInt(rnd, WALL + 8, WIDTH - WALL - 8),
+      randInt(rnd, WALL + 8, HEIGHT - WALL - 8),
+      rnd() * Math.PI * 2, randInt(rnd, 18, 46), 1, 1);
+  }
+
+  for (i = 0; i < 60; i++) {
+    crack(g, rnd,
+      randInt(rnd, WALL + 4, WIDTH - WALL - 4),
+      randInt(rnd, WALL + 4, HEIGHT - WALL - 4),
+      rnd() * Math.PI * 2, randInt(rnd, 4, 13), 1, 0);
+  }
+}
+
+// Скол: рваная ямка с тенью по верхнему краю, светлой нижней кромкой и крошкой.
+function chip(g, rnd, cx, cy, size) {
+  var x = cx - (size >> 1);
+  var rows = Math.max(2, Math.round(size * (0.45 + rnd() * 0.35)));
+  var y = cy - (rows >> 1);
+
+  for (var r = 0; r < rows; r++) {
+    var taper = Math.round(Math.abs(r - (rows - 1) / 2) * (0.7 + rnd() * 0.8));
+    var left = x + taper + randInt(rnd, -1, 1);
+    var w = Math.max(1, size - taper * 2 + randInt(rnd, -1, 1));
+
+    px(g, left, y + r, w, 1, r < 2 ? '#050607' : '#0b0c0e');
+
+    // Обнажившийся щебень внутри скола.
+    for (var q = 1; q < w - 1; q++) {
+      if (r > 0 && rnd() < 0.16) px(g, left + q, y + r, 1, 1, rnd() < 0.3 ? '#2b2e32' : '#1a1c1f');
+    }
+
+    px(g, left - 1, y + r, 1, 1, 'rgba(0, 0, 0, 0.5)');
+    px(g, left + w, y + r, 1, 1, 'rgba(142, 152, 160, 0.24)');
+    if (r === rows - 1) px(g, left, y + r + 1, w, 1, 'rgba(150, 160, 168, 0.38)');
+  }
+
+  var crumbs = randInt(rnd, 2, 6);
+
+  for (var i = 0; i < crumbs; i++) {
+    var dx = cx + randInt(rnd, -size, size);
+    var dy = cy + randInt(rnd, -size, size);
+    var cw = rnd() < 0.3 ? 2 : 1;
+    px(g, dx, dy, cw, 1, '#34383d');
+    px(g, dx, dy + 1, cw, 1, '#050607');
+  }
+}
+
+function paintChips(g, slabs) {
+  var rnd = mulberry32(1707);
+  var i;
+
+  // Бетон чаще всего крошится на углах и краях панелей.
+  for (i = 0; i < slabs.length; i++) {
+    var s = slabs[i];
+    if (s.x <= WALL || s.y <= WALL) continue;
+
+    if (rnd() < 0.55) {
+      chip(g, rnd, s.x + randInt(rnd, -1, 2), s.y + randInt(rnd, -1, 2), randInt(rnd, 7, 14));
+    }
+
+    if (rnd() < 0.5) {
+      if (rnd() < 0.5) chip(g, rnd, s.x + randInt(rnd, 12, s.w - 8), s.y + 1, randInt(rnd, 5, 11));
+      else chip(g, rnd, s.x + 1, s.y + randInt(rnd, 12, s.h - 10), randInt(rnd, 4, 8));
+    }
+  }
+
+  // Выбоины внутри панелей.
+  for (i = 0; i < 26; i++) {
+    chip(g, rnd,
+      randInt(rnd, WALL + 10, WIDTH - WALL - 10),
+      randInt(rnd, WALL + 10, HEIGHT - WALL - 10),
+      randInt(rnd, 3, 7));
+  }
+}
+
 function buildFloor() {
   var c = document.createElement('canvas');
   c.width = WIDTH;
   c.height = HEIGHT;
   var g = c.getContext('2d');
-  var rnd = mulberry32(9009);
+  var slabs = layoutSlabs();
 
-  var shades = ['#0c0d0f', '#0e1013', '#101216', '#0a0b0d', '#121418'];
-
-  for (var row = 0; row < ROWS; row++) {
-    for (var col = 0; col < COLS; col++) {
-      g.fillStyle = shades[Math.floor(rnd() * shades.length)];
-      g.fillRect(col * TILE, row * TILE, TILE, TILE);
-
-      if (rnd() < 0.08) {
-        g.fillStyle = 'rgba(0, 0, 0, 0.45)';
-        g.fillRect(col * TILE + Math.floor(rnd() * 12), row * TILE + Math.floor(rnd() * 12), 4, 4);
-      }
-
-      if (rnd() < 0.03) {
-        g.fillStyle = 'rgba(70, 90, 80, 0.12)';
-        g.fillRect(col * TILE + Math.floor(rnd() * 12), row * TILE + Math.floor(rnd() * 12), 2, 2);
-      }
-    }
-  }
-
-  g.fillStyle = 'rgba(0, 0, 0, 0.35)';
-  for (var x = 0; x <= WIDTH; x += TILE * 4) g.fillRect(x, 0, 1, HEIGHT);
-  for (var y = 0; y <= HEIGHT; y += TILE * 4) g.fillRect(0, y, WIDTH, 1);
+  // Порядок слоёв важен: сколы и трещины ложатся поверх грязи.
+  paintConcrete(g, slabs);
+  paintSeams(g, slabs);
+  paintDirt(g);
+  paintWear(g);
+  paintOil(g);
+  paintCracks(g);
+  paintChips(g, slabs);
 
   return c;
 }
@@ -453,6 +881,9 @@ function draw(ctx, camera) {
 
   ctx.drawImage(floorCanvas, 0, 0);
 
+  // Этап 3.4.2: кабели и мусор на полу — под препятствиями.
+  if (window.SL.environment) window.SL.environment.draw(ctx, 'ground');
+
   for (var i = 0; i < obstacles.length; i++) {
     var o = obstacles[i];
 
@@ -479,9 +910,15 @@ function draw(ctx, camera) {
     drawRectBlock(ctx, o, col.fill, col.edge);
   }
 
+  // Этап 3.4.2: детали на ящиках, колоннах и барьере.
+  if (window.SL.environment) window.SL.environment.draw(ctx, 'props');
+
   for (var j = 0; j < walls.length; j++) {
     drawRectBlock(ctx, walls[j], '#17191d', '#2c3037');
   }
+
+  // Этап 3.4.2: трубы, щитки и кабель-каналы на стенах.
+  if (window.SL.environment) window.SL.environment.draw(ctx, 'walls');
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fillRect(WALL, WALL, WIDTH - WALL * 2, 6);
