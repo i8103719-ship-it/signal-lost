@@ -449,7 +449,15 @@ async function mainSuite(browser, prof) {
   check('Сообщение «Замок поддался.»', (await toast(page)) === 'Замок поддался.', await toast(page));
   check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
   check('Скрепка исчезла из инвентаря', await page.evaluate(() => !SL.inventory.has('paperclip') && SL.inventory.count('paperclip') === 0));
-  check('Батарейка пока не выдаётся', await page.evaluate(() => !SL.inventory.has('battery')));
+  // Этап 3.14: дверца открывается, батарейка лежит на полке и подбирается кнопкой взаимодействия.
+  await sleep(700);
+  check('Дверца шкафчика открыта, батарейка на полке', await page.evaluate(() => { const l = SL.pickups.locker(); return l.open && l.progress === 1 && !l.taken; }));
+  check('Батарейка сама в инвентарь не попадает', await page.evaluate(() => !SL.inventory.has('battery') && !SL.interact.isUsed('locker-battery')));
+  check('Подсказка «Подобрать: Батарейка»', (await target(page)) === 'locker-battery' && (await btnState(page)).hint === 'Подобрать: Батарейка', await btnState(page));
+  await tapInteract(S);
+  await frames(page, 3);
+  check('Батарейка в инвентаре и исчезла с полки', await page.evaluate(() => SL.inventory.count('battery') === 1 && SL.pickups.locker().taken));
+  check('Сообщение «Подобрано: Батарейка»', (await toast(page)) === 'Подобрано: Батарейка', await toast(page));
   check('Повторный взлом невозможен: мини-игра для открытого шкафчика не запускается', await page.evaluate(() => {
     SL.interact.trigger();
     return !SL.lockpick.isOpen() && SL.interact.getTarget() === null;
@@ -468,7 +476,7 @@ async function mainSuite(browser, prof) {
   check('После расхода объект пропал из подсказки', (await target(page)) === null && !(await btnState(page)).ready);
   await tapPause(S);                              // пауза делает автосохранение
   const rawUsed = await page.evaluate(() => JSON.parse(localStorage.getItem('signalLost.save')));
-  check('Пауза записала секцию interact.used = [locker-main]', rawUsed && rawUsed.sections && rawUsed.sections.interact && rawUsed.sections.interact.used.join() === 'locker-main', rawUsed && rawUsed.sections);
+  check('Пауза записала секцию interact.used = [locker-battery, locker-main]', rawUsed && rawUsed.sections && rawUsed.sections.interact && rawUsed.sections.interact.used.join() === 'locker-battery,locker-main', rawUsed && rawUsed.sections);
   check('Позиция игрока в сохранении на месте', rawUsed && Math.abs(rawUsed.player.x - 560) < 1);
   await tapResume(S);
   await tapPause(S);
