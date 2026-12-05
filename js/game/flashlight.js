@@ -29,6 +29,9 @@
 //   SL.flashlight.toggle()        — переключить (вернёт новое состояние)
 //   SL.flashlight.getRadius()     — радиус света, px мира
 //   SL.flashlight.setRadius(px)   — сменить радиус (на будущее: улучшения, слабая батарейка)
+//   SL.flashlight.isLit(x, y, w, h) — попадает ли точка / прямоугольник (мировые координаты) в освещённую область.
+//                                 Фонарик выключен или разряжен — всегда false. Это запрос к тому же свету, что рисует draw()
+//                                 (тот же центр и радиус), а не отдельная система освещения; им пользуются предметы и головоломки.
 //   Служебные (вызывает SL.game): update(dt), draw(ctx, cam, scale), sync(), reset()
 //   Событие window 'sl:flashlight' ({ detail: { on } }) — фонарик включён / выключен.
 //   Событие window 'sl:flashlight-charge' ({ detail: { charge, percent } }) — изменился показанный процент заряда.
@@ -56,6 +59,7 @@
   var MIN_RADIUS = 16;
   var MAX_RADIUS = 400;
   var LIGHT_OFFSET_Y = 0;        // сдвиг центра света от центра спрайта игрока, px мира
+  var LIT_RANGE = 0.70;          // доля радиуса, внутри которой объект считается освещённым (там темнота не гуще ~50 %, см. FALLOFF)
 
   // Профиль затемнения: [доля радиуса, непрозрачность темноты].
   // Ядро (до ~28 %) — полностью светлое, дальше плавный спад до абсолютной черноты на краю.
@@ -180,6 +184,23 @@
     if (!isNum(px)) return false;
     radius = Math.min(MAX_RADIUS, Math.max(MIN_RADIUS, px));
     return true;
+  }
+
+  // Освещён ли объект. (x, y) — левый верхний угол (или точка), w и h — размер (необязательны), мировые координаты.
+  // Считается от центра света до ближайшей точки прямоугольника. Центр и радиус те же, что в draw().
+  function isLit(x, y, w, h) {
+    if (!on || charge <= 0) return false;          // выключен или разряжен — света нет
+    var P = S.player;
+    if (!P || !isNum(P.x) || !isNum(P.y) || !isNum(x) || !isNum(y)) return false;
+
+    var cx = Math.round(P.x);
+    var cy = Math.round(P.y + LIGHT_OFFSET_Y);
+    var rw = isNum(w) && w > 0 ? w : 0;
+    var rh = isNum(h) && h > 0 ? h : 0;
+    var dx = Math.max(x - cx, 0, cx - (x + rw));
+    var dy = Math.max(y - cy, 0, cy - (y + rh));
+    var lim = radius * LIT_RANGE;
+    return dx * dx + dy * dy <= lim * lim;
   }
 
   // ---- Отрисовка темноты ----
@@ -460,6 +481,7 @@
     toggle: toggle,
     getRadius: function () { return radius; },
     setRadius: setRadius,
+    isLit: isLit,
     MAX_CHARGE: MAX_CHARGE,
     getCharge: function () { return charge; },
     setCharge: setCharge,
