@@ -18,6 +18,7 @@
   };
   let current = 'panel-menu';
   let playing = false;                         // игра запущена: повторный запуск запрещён
+  let introOn = false;                         // идёт вступительная сцена (SL.intro): игра ещё не начата
 
   function show(id) {
     current = id;
@@ -103,6 +104,22 @@
     }
   }
 
+  // Новая игра: сначала вступительная сцена; игра запускается только после её кнопки ПРОДОЛЖИТЬ.
+  // Если сцена недоступна или упала — игра запускается сразу, как раньше.
+  function beginNew() {
+    if (playing || introOn) return;
+    if (!S.intro || typeof S.intro.play !== 'function') { startGame('new'); return; }
+    introOn = true;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    let shown = false;
+    try {
+      shown = S.intro.play(function () { introOn = false; startGame('new'); }) !== false;
+    } catch (err) {
+      console.error('[SL.menu] Ошибка вступительной сцены:', err);
+    }
+    if (!shown) { introOn = false; startGame('new'); }
+  }
+
   // Выход из игры в главное меню (этап 2.5.2). Вызывается кнопкой MAIN MENU из pause.js.
   // Повторные вызовы безопасны: после первого playing === false.
   function exitGame() {
@@ -129,7 +146,7 @@
         if (!b) return;
         S.audio.click();
         const a = b.dataset.action;
-        if (a === 'new') startGame('new');
+        if (a === 'new') beginNew();
         else if (a === 'continue') {
           if (S.save && S.save.exists()) startGame('continue');
           else showInfo('continue');           // сохранения нет — прежнее сообщение
@@ -139,7 +156,7 @@
         else if (INFO[a]) showInfo(a);
       });
       document.addEventListener('keydown', e => {
-        if (e.key !== 'Escape') return;
+        if (e.key !== 'Escape' || introOn) return;   // вступительную сцену Escape не пропускает
         if (playing) {
           // Во время игры Escape ставит игру на паузу и снимает с неё (этап 2.5.1).
           // Выход в меню — кнопка MAIN MENU на панели паузы (SL.menu.exitToMenu).
@@ -151,4 +168,3 @@
     }
   };
 })(window.SL = window.SL || {});
-    
