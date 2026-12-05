@@ -2,22 +2,27 @@
    Этап 3.8 — фонарик (js/game/flashlight.js)
 
    <button id="sl-fl-btn" class="sl-fl-btn">…значок…</button>   — правый нижний угол, над кнопкой взаимодействия
+   <div id="sl-fl-charge" class="sl-fl-charge">полоска + «8%»</div>  — индикатор заряда, слева от кнопки (этап 3.9)
    Состояния (ставит flashlight.js):
-     .is-on      — кнопка видна (игра идёт и не на паузе)
+     .is-on      — кнопка / индикатор видны (игра идёт и не на паузе)
      .is-lit     — фонарик включён
      .is-pressed — палец на кнопке
+     .is-empty   — заряд 0 %: кнопка тусклая, включить нельзя
+     .is-low     — (индикатор) заряд ниже 20 %: красный и мигает
    z-index: канвас (5) < джойстик / взаимодействие / фонарик (6) < PAUSE и рюкзак (7) < панели (8) < #rotate (9).
    Темнота рисуется внутри холста (канвас, z-index 5), поэтому эта кнопка, джойстик и пауза не затемняются.
    Глобальные button-стили из style.css перекрываются селекторами button.класс[:состояние].
    ===================================================================== */
 
-.sl-fl-btn {
+.sl-fl-btn,
+.sl-fl-charge {
   --slf-red: 193 18 31;                     /* #c1121f — как --red в style.css */
   --slf-hot: 255 59 48;                     /* #ff3b30 — как --hot в style.css */
   --slf-warm: 255 226 150;                  /* тёплый свет включённого фонарика */
   --slf-size: clamp(52px, 13vmin, 80px);    /* диаметр кнопки */
   --slf-gap: clamp(18px, 4vmin, 40px);      /* отступ от края — как у кнопки взаимодействия и джойстика */
   --slf-base: clamp(76px, 19vmin, 124px);   /* диаметр кнопки взаимодействия (--sli-size в game.css) */
+  --slf-ch: clamp(24px, 6vmin, 34px);       /* высота индикатора заряда */
   --slf-ic: 160 150 150;                    /* цвет значка (rgb-тройка) */
   --slf-bc: var(--slf-red);                 /* цвет рамки (rgb-тройка) */
   --slf-bgc: rgb(10 2 3 / .72);
@@ -96,7 +101,7 @@ button.sl-fl-btn.is-pressed:active {
 }
 
 /* фонарик выключен: рамка тихо мигает, чтобы кнопку находили в полной темноте */
-button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed) {
+button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed):not(.is-empty) {
   animation: sl-fl-hint 2.4s steps(1) infinite;
 }
 @keyframes sl-fl-hint {
@@ -116,8 +121,86 @@ button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed) {
 .sl-fl-btn__rays { opacity: 0; }
 .sl-fl-btn.is-lit .sl-fl-btn__rays { opacity: 1; }
 
+/* заряд 0 %: кнопка тусклая и не мигает */
+button.sl-fl-btn.is-on.is-empty {
+  opacity: .55;
+  animation: none;
+}
+
+/* ---------- индикатор заряда ---------- */
+.sl-fl-charge {
+  position: fixed;
+  /* Слева от кнопки, по её вертикальному центру. */
+  right: calc(env(safe-area-inset-right, 0px) + var(--slf-gap) + (var(--slf-base) - var(--slf-size)) / 2 + var(--slf-size) + 8px);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--slf-gap) + var(--slf-base) + clamp(10px, 2.4vmin, 18px) + (var(--slf-size) - var(--slf-ch)) / 2);
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  height: var(--slf-ch);
+  padding: 0 clamp(6px, 1.6vmin, 10px);
+  font: 700 clamp(11px, 2.8vmin, 15px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .08em;
+  color: rgb(var(--slf-warm));
+  text-shadow: 1px 1px 0 #000;
+  background: rgb(10 2 3 / .78);
+  border: 2px solid rgb(var(--slf-red) / .8);
+  box-shadow: 3px 3px 0 #000;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+}
+.sl-fl-charge.is-on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .2s steps(4), visibility 0s;
+}
+.sl-fl-charge__bar {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: clamp(34px, 8.5vmin, 56px);
+  height: 42%;
+  min-height: 7px;
+  background: #000;
+  border: 1px solid rgb(var(--slf-red) / .9);
+}
+.sl-fl-charge__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  background: rgb(var(--slf-warm));
+}
+.sl-fl-charge__pct {
+  display: block;
+  min-width: 3.2ch;                          /* «100%» не сдвигает панель при смене значения */
+  text-align: right;
+}
+
+/* низкий заряд (< 20 %): красный и мигает; 0 % — красный без мигания */
+.sl-fl-charge.is-low {
+  color: rgb(var(--slf-hot));
+  border-color: rgb(var(--slf-hot));
+}
+.sl-fl-charge.is-low .sl-fl-charge__fill { background: rgb(var(--slf-hot)); }
+.sl-fl-charge.is-on.is-low:not(.is-empty) { animation: sl-fl-low 1s steps(1) infinite; }
+@keyframes sl-fl-low {
+  0%   { opacity: 1; }
+  50%  { opacity: .45; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   button.sl-fl-btn,
-  button.sl-fl-btn.is-on { transition: none; }
-  button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed) { animation: none; }
+  button.sl-fl-btn.is-on,
+  .sl-fl-charge,
+  .sl-fl-charge.is-on { transition: none; }
+  .sl-fl-charge.is-on.is-low:not(.is-empty) { animation: none; }
+  button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed):not(.is-empty) { animation: none; }
 }
