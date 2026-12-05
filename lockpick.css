@@ -1,5 +1,5 @@
 /* =====================================================================
-   Этап 3.10 — экран взлома шкафчика (js/game/lockpick-ui.js). Только интерфейс.
+   Этап 3.10 (3.13: штифты) — экран взлома шкафчика (js/game/lockpick-ui.js). Только интерфейс.
 
    <div id="sl-lockpick" class="sl-lp">
      <div class="sl-lp__alarm"></div>                       — пульсирующий красный отсвет аварийной лампы
@@ -301,6 +301,10 @@ canvas.sl-lp__pick.is-wrong { animation: sl-lp-shake .38s steps(1) 1; }
   100% { transform: translate(0, 0); }
 }
 
+/* Этап 3.13: штифт сорвался и упал — короткая красная вспышка без тряски (тряска остаётся только у is-wrong). */
+.sl-lp__scene.is-slip { border-color: rgb(var(--lp-hot)); }
+.sl-lp__scene.is-slip::after { background: rgb(var(--lp-hot) / .2); animation: sl-lp-flash .3s steps(1) 1; }
+
 /* Замок открыт: лампа и строка состояния зеленеют (индикаторы в игре зелёные — как в меню). */
 .sl-lp.is-open .sl-lp__led { background: #3ddc6a; box-shadow: 0 0 8px rgb(61 220 106 / .9), 0 0 0 2px #000; animation: none; }
 .sl-lp.is-open .sl-lp__status { color: #8cf0a8; }
@@ -310,6 +314,7 @@ canvas.sl-lp__pick.is-wrong { animation: sl-lp-shake .38s steps(1) 1; }
   .sl-lp__scene.is-wrong,
   canvas.sl-lp__pick.is-wrong { animation: none; }
   .sl-lp__scene.is-wrong::after,
+  .sl-lp__scene.is-slip::after,
   .sl-lp__scene.is-open::after { animation: none; opacity: .5; }
   .sl-lp,
   .sl-lp.is-on { transition: none; }
