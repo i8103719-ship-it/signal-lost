@@ -1,0 +1,332 @@
+/* =====================================================================
+   Мини-игра «СТАБИЛИЗАЦИЯ НАПРЯЖЕНИЯ» — только интерфейс (js/game/voltage-ui.js).
+
+   <div id="sl-voltage" class="sl-vt">
+     <div class="sl-vt__alarm"></div>                          — красный отсвет аварийной лампы
+     <div class="sl-vt__card">
+       <div class="sl-vt__head">…кнопка .sl-vt__exit…</div>     — название, статус, ВЫХОД (правый верхний угол)
+       <div class="sl-vt__body">
+         <div class="sl-vt__chans">  ×3 .sl-vt__ch: шкала (.sl-vt__gauge) + переключатель (.sl-vt__sw)
+         <aside class="sl-vt__side">  таймер, прогресс стабилизации, подсказка
+   Состояния: .is-on (экран открыт), .is-ok (все стрелки в норме / канал в норме). body.sl-vt-open прячет панель паузы.
+   z-index как у экрана взлома: 8 (выше джойстика и кнопок, ниже #rotate).
+   Глобальные button-стили из style.css перекрываются селекторами button.класс[:состояние].
+   ===================================================================== */
+
+.sl-vt {
+  --vt-red: 193 18 31;
+  --vt-dark: 74 13 18;
+  --vt-hot: 255 59 48;
+  --vt-green: 61 220 106;
+
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 6px)
+    calc(env(safe-area-inset-right, 0px) + 10px)
+    calc(env(safe-area-inset-bottom, 0px) + 6px)
+    calc(env(safe-area-inset-left, 0px) + 10px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / .35) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 50%, rgb(var(--vt-dark) / .4) 0%, rgb(0 0 0 / 0) 65%),
+    rgb(2 1 2 / .95);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+.sl-vt.is-on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s steps(4), visibility 0s; }
+
+body.sl-vt-open .sl-pause { display: none; }
+
+.sl-vt__alarm {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgb(var(--vt-hot) / .26) 0%, rgb(var(--vt-red) / .1) 35%, transparent 70%),
+    radial-gradient(ellipse at 0% 0%, rgb(var(--vt-hot) / .16) 0%, transparent 45%);
+  animation: sl-vt-alarm 2.4s steps(6) infinite;
+}
+@keyframes sl-vt-alarm { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+.sl-vt.is-ok .sl-vt__alarm { animation: none; opacity: .25; }
+
+/* ---------- корпус щитка ---------- */
+.sl-vt__card {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 1000px);
+  height: 100%;
+  max-height: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1.4vmin, 12px);
+  padding: clamp(6px, 2vmin, 16px);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .02) 0 1px, transparent 1px 5px),   /* шлифовка металла */
+    linear-gradient(180deg, rgb(24 27 31 / .98), rgb(10 11 13 / .98));
+  border: 3px solid #000;
+  outline: 2px solid rgb(var(--vt-red) / .85);
+  outline-offset: -5px;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .06), 0 0 30px rgb(var(--vt-red) / .22);
+  color: rgb(224 220 218);
+  font-family: "Courier New", ui-monospace, monospace;
+}
+/* болты по углам корпуса */
+.sl-vt__card::before,
+.sl-vt__card::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  width: 4px;
+  height: 4px;
+  background: #8d97a1;
+  box-shadow: 0 0 0 1px #000, 1px 1px 0 1px #3a424b;
+  pointer-events: none;
+}
+.sl-vt__card::before { left: 3px; }
+.sl-vt__card::after { right: 3px; }
+
+/* ---------- заголовок ---------- */
+.sl-vt__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vmin, 14px);
+  padding: 0 clamp(4px, 1vmin, 8px) clamp(4px, 1.2vmin, 8px);
+  border-bottom: 1px solid rgb(var(--vt-red) / .5);
+}
+.sl-vt__lamps { flex: none; display: flex; gap: 5px; }
+.sl-vt__bulb {
+  width: clamp(10px, 2.4vmin, 15px);
+  height: clamp(10px, 2.4vmin, 15px);
+  background: rgb(var(--vt-hot));
+  box-shadow: 0 0 9px rgb(var(--vt-hot) / .95), 0 0 0 2px #000;
+  animation: sl-vt-bulb 1.4s steps(2) infinite;
+}
+.sl-vt__bulb.is-b { animation-delay: .7s; }
+@keyframes sl-vt-bulb { 0%, 55% { opacity: 1; } 60%, 100% { opacity: .2; } }
+.sl-vt.is-ok .sl-vt__bulb { background: rgb(var(--vt-green)); box-shadow: 0 0 9px rgb(var(--vt-green) / .9), 0 0 0 2px #000; animation: none; }
+
+.sl-vt__titles { flex: 1; min-width: 0; }
+.sl-vt__title {
+  font-weight: 700;
+  font-size: clamp(12px, 3.2vmin, 19px);
+  letter-spacing: .2em;
+  color: rgb(var(--vt-hot));
+  text-shadow: 1px 1px 0 #000, 0 0 10px rgb(var(--vt-hot) / .4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-vt__status {
+  margin-top: 2px;
+  font-size: clamp(9px, 2.2vmin, 13px);
+  letter-spacing: .22em;
+  color: rgb(224 180 176);
+}
+.sl-vt.is-ok .sl-vt__status { color: #8cf0a8; }
+
+/* ---------- кнопка ВЫХОД ---------- */
+button.sl-vt__exit {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 clamp(10px, 2.4vmin, 18px);
+  font: 700 clamp(11px, 2.7vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .2em;
+  text-indent: 0;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  background: rgb(var(--vt-dark) / .95);
+  border: 2px solid rgb(var(--vt-hot));
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--vt-hot) / .35);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-vt__exit:hover,
+button.sl-vt__exit:focus-visible,
+button.sl-vt__exit:active { padding: 0 clamp(10px, 2.4vmin, 18px); color: #fff; background: rgb(140 16 26 / .95); outline: 0; }
+button.sl-vt__exit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+.sl-vt__exit-x { font-size: 1.9em; line-height: .6; letter-spacing: 0; }
+.sl-vt__exit-text { margin-right: -.2em; }
+
+/* ---------- тело ---------- */
+.sl-vt__body { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: clamp(8px, 2.4vmin, 20px); }
+
+.sl-vt__chans { flex: 1; min-width: 0; display: flex; gap: clamp(6px, 1.8vmin, 14px); }
+
+.sl-vt__ch {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(3px, 1vmin, 8px);
+  padding: clamp(4px, 1.2vmin, 9px);
+  background: rgb(6 6 7 / .7);
+  border: 1px solid rgb(var(--vt-red) / .5);
+  border-top: 3px solid rgb(var(--vt-hot));
+  box-shadow: inset 0 0 14px rgb(var(--vt-red) / .12);
+}
+.sl-vt__ch.is-ok { border-color: rgb(var(--vt-green) / .55); border-top-color: rgb(var(--vt-green)); box-shadow: inset 0 0 14px rgb(var(--vt-green) / .12); }
+
+.sl-vt__chtop { flex: none; display: flex; align-items: center; gap: clamp(4px, 1vmin, 8px); font-size: clamp(9px, 2.2vmin, 12px); letter-spacing: .14em; white-space: nowrap; }
+.sl-vt__chname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: rgb(255 214 208); font-weight: 700; }
+.sl-vt__chstat { flex: none; color: rgb(var(--vt-hot)); letter-spacing: .1em; }
+.sl-vt__ch.is-ok .sl-vt__chstat { color: #8cf0a8; }
+.sl-vt__chlamp {
+  flex: none;
+  width: clamp(8px, 2vmin, 12px);
+  height: clamp(8px, 2vmin, 12px);
+  background: rgb(var(--vt-hot));
+  box-shadow: 0 0 7px rgb(var(--vt-hot) / .9), 0 0 0 2px #000;
+  animation: sl-vt-bulb 1.4s steps(2) infinite;
+}
+.sl-vt__ch.is-ok .sl-vt__chlamp { background: rgb(var(--vt-green)); box-shadow: 0 0 7px rgb(var(--vt-green) / .9), 0 0 0 2px #000; animation: none; }
+
+.sl-vt__gauge { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; border: 2px solid #000; box-shadow: 0 0 0 1px rgb(255 255 255 / .06); }
+canvas.sl-vt__gcv,
+canvas.sl-vt__scv {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* ---------- сенсорный переключатель: две половины «−» и «+» поверх рисунка, цель касания не меньше 44 px ---------- */
+.sl-vt__sw {
+  position: relative;
+  flex: none;
+  align-self: center;
+  width: 100%;
+  max-width: 190px;
+  height: clamp(44px, 15vh, 64px);
+}
+.sl-vt__sw canvas.sl-vt__scv { position: absolute; inset: 0; }
+button.sl-vt__swb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 2px;
+  font: 700 clamp(14px, 4vmin, 22px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: 0;
+  text-indent: 0;
+  color: rgb(255 214 208 / .85);
+  text-shadow: 1px 1px 0 #000;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-vt__swb.is-minus { left: 0; }
+button.sl-vt__swb.is-plus { right: 0; }
+button.sl-vt__swb:hover,
+button.sl-vt__swb:focus-visible,
+button.sl-vt__swb:active { padding: 0 0 2px; background: transparent; outline: 0; color: #fff; }
+button.sl-vt__swb.is-down { background: rgb(255 255 255 / .1); }
+button.sl-vt__swb.is-plus.is-down { color: #8cf0a8; }
+button.sl-vt__swb.is-minus.is-down { color: rgb(var(--vt-hot)); }
+
+/* ---------- правая панель приборов ---------- */
+.sl-vt__side {
+  flex: none;
+  box-sizing: border-box;
+  width: clamp(130px, 25%, 230px);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1.2vmin, 10px);
+}
+.sl-vt__panel {
+  flex: none;
+  padding: clamp(5px, 1.4vmin, 10px);
+  background: rgb(6 6 7 / .75);
+  border: 2px solid rgb(var(--vt-red) / .8);
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .7), inset 0 0 14px rgb(var(--vt-red) / .18);
+}
+.sl-vt.is-ok .sl-vt__panel { border-color: rgb(var(--vt-green) / .8); box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .7), inset 0 0 14px rgb(var(--vt-green) / .18); }
+.sl-vt__label { font-size: clamp(9px, 2.1vmin, 12px); letter-spacing: .24em; color: rgb(224 180 176 / .8); }
+
+.sl-vt__time {
+  margin-top: 2px;
+  text-align: center;
+  font-weight: 700;
+  font-size: clamp(24px, 8.4vmin, 46px);
+  line-height: 1.05;
+  letter-spacing: .08em;
+  color: rgb(var(--vt-green));
+  text-shadow: 2px 2px 0 #000, 0 0 12px rgb(var(--vt-green) / .55);
+  font-variant-numeric: tabular-nums;
+}
+.sl-vt__time.is-low { color: rgb(var(--vt-hot)); text-shadow: 2px 2px 0 #000, 0 0 12px rgb(var(--vt-hot) / .6); }
+
+/* прогресс стабилизации: три ячейки — по одной секунде */
+.sl-vt__cells { margin: clamp(3px, 1vmin, 6px) 0; display: flex; gap: 4px; }
+.sl-vt__cell {
+  position: relative;
+  flex: 1;
+  height: clamp(12px, 3.6vmin, 20px);
+  background: #050607;
+  border: 2px solid #000;
+  box-shadow: 0 0 0 1px #3a424b;
+  overflow: hidden;
+}
+.sl-vt__cell b {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0;
+  background: repeating-linear-gradient(90deg, rgb(var(--vt-green)) 0 4px, #1f7a3a 4px 6px);
+  box-shadow: 0 0 8px rgb(var(--vt-green) / .7);
+}
+.sl-vt__holdval { text-align: center; font-size: clamp(10px, 2.4vmin, 13px); letter-spacing: .12em; color: rgb(224 220 218); }
+
+.sl-vt__note { flex: none; font-size: clamp(9px, 2.1vmin, 12px); line-height: 1.35; letter-spacing: .04em; color: rgb(150 144 142); }
+
+/* ---------- низкий экран (телефон в горизонтали) ---------- */
+@media (max-height: 420px) {
+  .sl-vt { padding-top: calc(env(safe-area-inset-top, 0px) + 3px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 3px); }
+  .sl-vt__card { gap: 4px; padding: 5px 9px; outline-offset: -4px; }
+  .sl-vt__head { padding-bottom: 3px; }
+  .sl-vt__note { font-size: 9px; line-height: 1.25; letter-spacing: .02em; }
+  .sl-vt__ch { padding: 3px 5px; gap: 3px; }
+  .sl-vt__panel { padding: 4px 7px; }
+  .sl-vt__sw { height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-vt, .sl-vt.is-on { transition: none; }
+  .sl-vt__alarm { animation: none; opacity: .7; }
+  .sl-vt__bulb, .sl-vt__chlamp { animation: none; }
+              }
