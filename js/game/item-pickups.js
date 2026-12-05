@@ -18,7 +18,11 @@
 // Этап 3.11: на экране работает мини-игра; успех вызывает SL.lockpick.unlock() → шкафчик открывается и расходуется
 // (once), поэтому мини-игра для него больше не запускается. Без скрепки в инвентаре экран не открывается.
 // Этап 3.13: мини-игра — пять штифтов; после успешного взлома скрепка исчезает из инвентаря (она одна, повторный взлом невозможен).
-// Пока батарейка не выдаётся (LOOT_ENABLED = false), внутри шкафчика ничего не лежит — выдача запланирована на следующий этап.
+// Этап 3.14: после успешного взлома дверца шкафчика анимированно открывается (рисуется здесь же, поверх карты, см. drawLocker);
+// внутри на полке лежит батарейка. Она подбирается обычной кнопкой взаимодействия как once-объект 'locker-battery'
+// (SL.inventory.add) и пропадает с полки. Состояние шкафчика и батарейки — это расходованные once-объекты
+// 'locker-main' и 'locker-battery' в уже существующей секции 'interact'; после взлома и после подбора делается автосохранение.
+// Использование батарейки (кнопка «Использовать» в инвентаре) — flashlight.js: заряд поднимается до 100 %.
 // Новые предметы (definitions) описываются в items.js.
 //
 // API:
@@ -107,8 +111,11 @@
 
   // ---- Первая головоломка: запертый шкафчик с батарейкой ----
 
-  var LOCKER = { id: 'locker-main', obstacle: 'lockers', key: 'paperclip', loot: 'battery' };
-  var LOOT_ENABLED = false;                            // этап 3.11: батарейка пока не выдаётся; true вернёт выдачу из шкафчика
+  // door — номер отсека (0…4 слева направо), дверца которого открывается; lootId — once-объект батарейки внутри.
+  var LOCKER = { id: 'locker-main', obstacle: 'lockers', key: 'paperclip', loot: 'battery', lootId: 'locker-battery', door: 2 };
+  var CELL_W = 32;                                     // ширина одного отсека в world.js (buildLockers)
+  var OPEN_MS = 540;                                   // длительность открывания дверцы
+  var LOOT_READY = 0.5;                                // с этой доли анимации батарейку уже можно взять
 
   function lockerRect() {
     var list = S.world && S.world.obstacles;
@@ -120,12 +127,38 @@
     return { x: 480, y: 480, w: 160, h: 48 };          // запасные координаты (как в world.js)
   }
 
+  // Отсек с батарейкой (прямоугольник в мировых координатах).
+  function lockerCell() {
+    var b = lockerRect();
+    return { x: b.x + LOCKER.door * CELL_W, y: b.y, w: CELL_W, h: b.h };
+  }
+
   function lockerLit() {
     var b = lockerRect();
     return lit(b.x, b.y, b.w, b.h);
   }
 
   var lockerUnlocked = false;                          // true только на время вызова из onUnlock (экран взлома → I.trigger)
+  var openStart = null;                                // начало анимации открывания (мс); null — анимации нет
+
+  function lockerOpened() { return I.isUsed(LOCKER.id); }
+  function lootTaken() { return I.isUsed(LOCKER.lootId); }
+
+  // 0 — закрыт, 1 — открыт. Загруженный из сохранения открытый шкафчик сразу полностью открыт (без анимации).
+  function openProgress() {
+    if (!lockerOpened()) { openStart = null; return 0; }
+    if (openStart === null) return 1;
+    var p = (now() - openStart) / OPEN_MS;
+    if (p >= 1) { openStart = null; return 1; }
+    return p < 0 ? 0 : p;
+  }
+
+  // Автосохранение сразу после действия. Откладываем на такт: once-объект помечается расходованным уже после onInteract.
+  function saveSoon(why) {
+    setTimeout(function () {
+      try { if (S.save && typeof S.save.autosave === 'function') S.save.autosave(why); } catch (e) { /* сохранение не критично */ }
+    }, 0);
+  }
 
   (function registerLocker() {
     var b = lockerRect();
@@ -166,18 +199,39 @@
                           'The locker is locked. You need something thin, like a paperclip.'));
           return false;                                // не открыт: once не расходуется
         }
-        if (!LOOT_ENABLED) {
-          if (lockerUnlocked) INV.remove(LOCKER.key);  // успешный взлом: скрепка исчезает из инвентаря
-          ctx.say(pickMsg('Замок поддался.', 'The lock gives.'));
-          return true;                                 // шкафчик открыт и расходован; выдача предметов — следующий этап
-        }
+
+        // Успешный взлом: скрепка исчезает, дверца открывается, батарейка остаётся на полке до подбора.
+        INV.remove(LOCKER.key);
+        openStart = now();
+        ctx.say(pickMsg('Замок поддался.', 'The lock gives.'));
+        saveSoon('locker');
+        return true;                                   // шкафчик открыт и расходован
+      }
+    });
+
+    // Батарейка на полке открытого шкафчика: обычный once-подбор в общий инвентарь.
+    // Свет фонарика не нужен: иначе при севшем фонарике батарейку (единственный способ зарядить его) было бы не взять.
+    var c = lockerCell();
+    I.register({
+      id: LOCKER.lootId,
+      type: 'item',
+      x: c.x, y: c.y, w: c.w, h: c.h,
+      radius: RADIUS,
+      priority: 1,
+      once: true,
+      enabled: function () { return lockerOpened() && openProgress() >= LOOT_READY; },
+      label: function () {
+        var n = nameOf(LOCKER.loot);
+        return { ru: 'Подобрать: ' + n.ru, en: 'Pick up: ' + n.en };
+      },
+      onInteract: function (ctx) {
         if (!INV.add(LOCKER.loot)) {
           ctx.say(pickMsg('Инвентарь заполнен', 'Inventory is full'));
-          return false;                                // батарейка остаётся внутри, шкафчик можно открыть позже
+          return false;                                // батарейка остаётся на полке, once не расходуется
         }
-        if (lockerUnlocked) INV.remove(LOCKER.key);    // успешный взлом: скрепка исчезает из инвентаря
         var n = nameOf(LOCKER.loot);
-        ctx.say(pickMsg('Замок поддался. Внутри: ' + n.ru, 'The lock gives. Inside: ' + n.en));
+        ctx.say(pickMsg('Подобрано: ' + n.ru, 'Picked up: ' + n.en));
+        saveSoon('locker-loot');
         return true;
       }
     });
@@ -259,6 +313,123 @@
     }
   };
 
+  // ---- Открытая дверца шкафчика (этап 3.14) ----
+  // Палитра — как у шкафчиков в world.js (LK). Закрытый шкафчик рисует world.js; здесь поверх него рисуется только открывающийся отсек.
+  var LKC = {
+    line: '#080b0c', dark: '#141b1e', shade: '#1d2629', base: '#2a3538', mid: '#38464b',
+    hi: '#586c73', spec: '#8ea2a8', amber: '#9a7a2c', led: '#3ddc6a', back: '#0b1012', ribs: '#10171a'
+  };
+  var DOOR_FRAMES = [32, 27, 21, 14, 9, 5];            // ширина видимой дверцы по кадрам (шаги — пиксельная анимация)
+  var doorSprite = null, innerSprite = null;
+
+  function spriteCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  }
+
+  // Дверца отсека 32×31 (строки 14…44 отсека): рамка, филёнка, жалюзи, петли, ручка. Светодиод — зелёный (замок открыт).
+  function buildDoor() {
+    var c = spriteCanvas(32, 31), g = c.getContext('2d'), v;
+    r(g, 0, 0, 32, 31, LKC.base);
+    r(g, 1, 0, 30, 1, LKC.hi);
+    r(g, 1, 1, 1, 29, LKC.mid);
+    r(g, 30, 1, 1, 29, LKC.shade);
+    r(g, 3, 3, 26, 26, LKC.shade);
+    r(g, 4, 4, 24, 24, LKC.base);
+    r(g, 3, 3, 26, 1, LKC.hi);
+    r(g, 3, 3, 1, 26, LKC.hi);
+    r(g, 3, 28, 26, 1, LKC.dark);
+    r(g, 28, 4, 1, 25, LKC.dark);
+    for (v = 0; v < 4; v++) {
+      r(g, 8, 6 + v * 3, 14, 1, LKC.line);
+      r(g, 8, 7 + v * 3, 14, 1, LKC.mid);
+    }
+    r(g, 1, 5, 2, 4, LKC.dark);
+    r(g, 1, 24, 2, 4, LKC.dark);
+    r(g, 1, 5, 1, 1, LKC.hi);
+    r(g, 1, 24, 1, 1, LKC.hi);
+    r(g, 6, 19, 8, 5, LKC.line);                       // скважина
+    r(g, 7, 20, 6, 3, LKC.amber);
+    r(g, 8, 21, 1, 1, LKC.line);
+    r(g, 10, 20, 1, 2, LKC.line);
+    r(g, 6, 15, 3, 2, LKC.line);                       // индикатор замка
+    r(g, 7, 15, 1, 1, LKC.led);
+    r(g, 23, 15, 3, 9, LKC.line);                      // ручка
+    r(g, 24, 16, 1, 7, LKC.spec);
+    r(g, 23, 15, 3, 1, LKC.hi);
+    r(g, 22, 25, 5, 4, LKC.line);
+    r(g, 23, 26, 3, 2, LKC.dark);
+    r(g, 24, 26, 1, 1, LKC.spec);
+    r(g, 20, 5, 6, 4, LKC.line);                       // табличка
+    r(g, 21, 6, 4, 2, LKC.amber);
+    r(g, 22, 6, 1, 2, LKC.line);
+    r(g, 12, 12, 3, 1, LKC.spec);                      // царапины
+    r(g, 13, 13, 2, 1, LKC.hi);
+    r(g, 16, 25, 3, 1, LKC.spec);
+    r(g, 0, 30, 32, 1, LKC.line);
+    return c;
+  }
+
+  // Внутренность 32×31 (рисуется в отсек с отступом 2 px от рамки): тёмная ниша, рёбра, полка.
+  function buildInner() {
+    var c = spriteCanvas(32, 31), g = c.getContext('2d');
+    r(g, 2, 1, 28, 29, LKC.back);
+    r(g, 2, 1, 28, 3, LKC.line);                       // тень сверху
+    r(g, 2, 1, 2, 29, LKC.dark);                       // левая стенка
+    r(g, 29, 1, 1, 29, LKC.dark);
+    r(g, 7, 4, 1, 17, LKC.ribs);                       // рёбра задней стенки
+    r(g, 14, 4, 1, 17, LKC.ribs);
+    r(g, 21, 4, 1, 17, LKC.ribs);
+    r(g, 24, 8, 3, 1, LKC.dark);                       // крючок
+    r(g, 25, 9, 1, 3, LKC.dark);
+    r(g, 2, 21, 28, 1, LKC.hi);                        // полка
+    r(g, 2, 22, 28, 2, LKC.mid);
+    r(g, 2, 24, 28, 1, LKC.dark);
+    r(g, 2, 25, 28, 4, LKC.line);                      // тень под полкой
+    r(g, 5, 26, 4, 1, LKC.shade);
+    r(g, 18, 27, 6, 1, LKC.shade);
+    return c;
+  }
+
+  function drawLocker(ctx, cx, cy, t, sw, sh) {
+    var p = openProgress();
+    if (p <= 0) return;
+    var cell = lockerCell();
+    var sx = Math.round(cell.x - cx), sy = Math.round(cell.y - cy);
+    if (sx < -40 || sy < -60 || sx > sw || sy > sh) return;
+
+    var last = DOOR_FRAMES.length - 1;
+    var f = p >= 1 ? last : Math.min(last, Math.floor(p * DOOR_FRAMES.length));
+    if (f === 0) return;                               // первый кадр: ещё видна закрытая дверца из world.js
+
+    if (!doorSprite) doorSprite = buildDoor();
+    if (!innerSprite) innerSprite = buildInner();
+
+    var top = sy + 14;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(innerSprite, sx, top);
+
+    if (!lootTaken()) {                                // батарейка на полке (спрайт — тот же, что в инвентаре)
+      var glow = 0.22 + 0.10 * Math.sin(t * 3);
+      ctx.fillStyle = 'rgba(255, 59, 48, ' + (glow * 0.45).toFixed(2) + ')';
+      ctx.fillRect(sx + 6, top + 2, 20, 20);
+      ctx.fillStyle = 'rgba(255, 59, 48, ' + glow.toFixed(2) + ')';
+      ctx.fillRect(sx + 8, top + 4, 16, 16);
+      if (ART.battery) ART.battery(ctx, sx + 10, top + 9);
+    }
+
+    var w = DOOR_FRAMES[f];                            // дверца поворачивается на петлях (слева) и сужается
+    ctx.drawImage(doorSprite, 0, 0, 32, 31, sx, top, w, 31);
+    if (w < 32) {
+      ctx.fillStyle = 'rgba(0, 0, 0, ' + (0.5 * (1 - w / 32)).toFixed(2) + ')';   // поворот от света — темнее
+      ctx.fillRect(sx, top, w, 31);
+      ctx.fillStyle = LKC.spec;                        // светлая кромка свободного края
+      ctx.fillRect(sx + w - 1, top + 1, 1, 29);
+    }
+  }
+
   function now() {
     return (window.performance && performance.now) ? performance.now() : Date.now();
   }
@@ -271,6 +442,7 @@
     var sw = window.innerWidth + 64, sh = window.innerHeight + 64;               // с запасом: зум ≥ 1, отсечение по экрану
 
     ctx.save();
+    drawLocker(ctx, cx, cy, t, sw, sh);                                          // открытая дверца шкафчика (этап 3.14)
     for (var i = 0; i < PLACEMENTS.length; i++) {
       var p = PLACEMENTS[i];
       if (I.isUsed(p.id)) continue;                                              // подобран — на карте его больше нет
@@ -304,6 +476,8 @@
     isTaken: function (id) { return I.isUsed(id); },
     // Рисунок предмета 12×12 на чужом холсте (для интерфейса инвентаря).
     drawIcon: function (g, item, x, y) { if (ART[item]) ART[item](g, x || 0, y || 0); },
+    // Шкафчик первой головоломки: открыт ли, прогресс открывания 0…1, взята ли батарейка.
+    locker: function () { return { open: lockerOpened(), progress: openProgress(), taken: lootTaken() }; },
     draw: draw
   };
 })(window.SL = window.SL || {});
