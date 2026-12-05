@@ -140,7 +140,11 @@
 
   // ---- Взаимодействие ----
 
-  function voltageReady() { return !!(S.voltage && typeof S.voltage.open === 'function' && typeof S.voltage.win === 'function'); }
+  function voltageReady() { return !!(S.voltage && typeof S.voltage.open === 'function' && typeof S.voltage.isRepaired === 'function'); }
+  // Провод повреждён, пока не пройдена мини-игра «Стабилизация напряжения» (js/game/voltage-ui.js).
+  function wireDamaged() { return voltageReady() && !S.voltage.isRepaired(); }
+
+  var MSG_REPAIRED = { ru: 'Провод восстановлен. Теперь можно включить свет.', en: 'The wire is repaired. Now you can turn on the lights.' };
 
   I.register({
     id: OBJECT_ID,
@@ -150,14 +154,14 @@
     cooldown: 450,
     label: function () {
       if (on) return { ru: 'Выключить свет', en: 'Turn off the lights' };
-      // Свет включается только после мини-игры «Стабилизация напряжения» (js/game/voltage-ui.js).
-      if (voltageReady()) return { ru: 'Стабилизировать напряжение', en: 'Stabilize voltage' };
+      // Пока провод повреждён, рубильник запускает мини-игру; после ремонта — обычный «Включить свет».
+      if (wireDamaged()) return { ru: 'Стабилизировать напряжение', en: 'Stabilize voltage' };
       return { ru: 'Включить свет', en: 'Turn on the lights' };
     },
     onInteract: function (ctx) {
-      if (!on && voltageReady()) {
-        // Рубильник сам свет не включает: открывается мини-игра, свет включится при её успехе (SL.voltage.win()).
-        return S.voltage.open({ onSuccess: function () { if (!on) { toggle(); } } });
+      if (!on && wireDamaged()) {
+        // Провод повреждён: открывается мини-игра. Свет при её успехе САМ не включается — игрок переключает рубильник сам.
+        return S.voltage.open({ onSuccess: function () { try { I.say(MSG_REPAIRED, 3200); } catch (e) { /* сообщение необязательно */ } } });
       }
       if (!toggle()) return false;
       ctx.say(on ? MSG_ON : MSG_OFF);
