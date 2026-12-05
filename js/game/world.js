@@ -865,6 +865,28 @@ function drawTerminal(ctx, o) {
   ctx.restore();
 }
 
+// Этап 3.4.2: слой окружения (js/game/environment.js).
+// Если модуль не подключён, один раз пишем причину в консоль, а не молчим.
+var envWarned = false;
+
+function drawEnvironment(ctx, layer) {
+  var env = window.SL.environment;
+
+  if (env && typeof env.draw === 'function') {
+    env.draw(ctx, layer);
+    return;
+  }
+
+  if (!envWarned) {
+    envWarned = true;
+
+    if (window.console && console.warn) {
+      console.warn('[SL.world] SL.environment не найден — декорации не рисуются. ' +
+        'Проверьте тег <script src="js/game/environment.js"> в index.html (после world.js) и откройте env-check.html.');
+    }
+  }
+}
+
 function draw(ctx, camera) {
   if (!ctx) return;
 
@@ -882,7 +904,7 @@ function draw(ctx, camera) {
   ctx.drawImage(floorCanvas, 0, 0);
 
   // Этап 3.4.2: кабели и мусор на полу — под препятствиями.
-  if (window.SL.environment) window.SL.environment.draw(ctx, 'ground');
+  drawEnvironment(ctx, 'ground');
 
   for (var i = 0; i < obstacles.length; i++) {
     var o = obstacles[i];
@@ -911,14 +933,14 @@ function draw(ctx, camera) {
   }
 
   // Этап 3.4.2: детали на ящиках, колоннах и барьере.
-  if (window.SL.environment) window.SL.environment.draw(ctx, 'props');
+  drawEnvironment(ctx, 'props');
 
   for (var j = 0; j < walls.length; j++) {
     drawRectBlock(ctx, walls[j], '#17191d', '#2c3037');
   }
 
   // Этап 3.4.2: трубы, щитки и кабель-каналы на стенах.
-  if (window.SL.environment) window.SL.environment.draw(ctx, 'walls');
+  drawEnvironment(ctx, 'walls');
 
   ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
   ctx.fillRect(WALL, WALL, WIDTH - WALL * 2, 6);
