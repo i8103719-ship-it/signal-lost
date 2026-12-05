@@ -139,6 +139,11 @@
       var b = w.bounds || { x: 0, y: 0, w: w.width || 0, h: w.height || 0 };
       var cx = b.x + b.w / 2;
       var cy = b.y + b.h / 2;
+      // Этап 3.5.1: карта больше прежней, старт остаётся в прежней комнате (world.spawn).
+      if (w.spawn && isFinite(w.spawn.x) && isFinite(w.spawn.y)) {
+        cx = w.spawn.x;
+        cy = w.spawn.y;
+      }
       var cols = getColliders();
 
       function free(x, y) {
