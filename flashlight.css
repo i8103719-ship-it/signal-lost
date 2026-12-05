@@ -1,0 +1,123 @@
+/* =====================================================================
+   Этап 3.8 — фонарик (js/game/flashlight.js)
+
+   <button id="sl-fl-btn" class="sl-fl-btn">…значок…</button>   — правый нижний угол, над кнопкой взаимодействия
+   Состояния (ставит flashlight.js):
+     .is-on      — кнопка видна (игра идёт и не на паузе)
+     .is-lit     — фонарик включён
+     .is-pressed — палец на кнопке
+   z-index: канвас (5) < джойстик / взаимодействие / фонарик (6) < PAUSE и рюкзак (7) < панели (8) < #rotate (9).
+   Темнота рисуется внутри холста (канвас, z-index 5), поэтому эта кнопка, джойстик и пауза не затемняются.
+   Глобальные button-стили из style.css перекрываются селекторами button.класс[:состояние].
+   ===================================================================== */
+
+.sl-fl-btn {
+  --slf-red: 193 18 31;                     /* #c1121f — как --red в style.css */
+  --slf-hot: 255 59 48;                     /* #ff3b30 — как --hot в style.css */
+  --slf-warm: 255 226 150;                  /* тёплый свет включённого фонарика */
+  --slf-size: clamp(52px, 13vmin, 80px);    /* диаметр кнопки */
+  --slf-gap: clamp(18px, 4vmin, 40px);      /* отступ от края — как у кнопки взаимодействия и джойстика */
+  --slf-base: clamp(76px, 19vmin, 124px);   /* диаметр кнопки взаимодействия (--sli-size в game.css) */
+  --slf-ic: 160 150 150;                    /* цвет значка (rgb-тройка) */
+  --slf-bc: var(--slf-red);                 /* цвет рамки (rgb-тройка) */
+  --slf-bgc: rgb(10 2 3 / .72);
+  --slf-glow: 0 0 0 rgb(0 0 0 / 0);
+}
+
+button.sl-fl-btn,
+button.sl-fl-btn:hover,
+button.sl-fl-btn:active,
+button.sl-fl-btn:focus-visible {
+  position: fixed;
+  /* По центру над кнопкой взаимодействия, с зазором над ней. */
+  right: calc(env(safe-area-inset-right, 0px) + var(--slf-gap) + (var(--slf-base) - var(--slf-size)) / 2);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + var(--slf-gap) + var(--slf-base) + clamp(10px, 2.4vmin, 18px));
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--slf-size);
+  height: var(--slf-size);
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 2px solid rgb(var(--slf-bc) / .8);
+  border-left-width: 2px;                   /* перекрывает border-left: 3px из style.css */
+  border-radius: 50%;
+  outline: 0;
+  color: rgb(var(--slf-ic));
+  background: var(--slf-bgc);
+  box-shadow: 3px 3px 0 #000, var(--slf-glow);
+  text-shadow: none;
+
+  /* вне игры и на паузе: не видна, касания проходят сквозь */
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity .2s steps(4), visibility 0s linear .2s, border-color .12s steps(2), background .12s steps(2), color .12s steps(2), transform .08s steps(2);
+}
+
+button.sl-fl-btn.is-on,
+button.sl-fl-btn.is-on:hover,
+button.sl-fl-btn.is-on:active,
+button.sl-fl-btn.is-on:focus-visible {
+  opacity: .9;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s steps(4), visibility 0s, border-color .12s steps(2), background .12s steps(2), color .12s steps(2), transform .08s steps(2);
+}
+
+/* фонарик включён: тёплый свет */
+.sl-fl-btn.is-lit {
+  --slf-ic: var(--slf-warm);
+  --slf-bc: var(--slf-hot);
+  --slf-bgc: rgb(74 13 18 / .9);
+  --slf-glow: 0 0 18px rgb(var(--slf-warm) / .4);
+}
+button.sl-fl-btn.is-on.is-lit {
+  opacity: 1;
+}
+
+/* палец на кнопке */
+button.sl-fl-btn.is-pressed,
+button.sl-fl-btn.is-pressed:hover,
+button.sl-fl-btn.is-pressed:active {
+  --slf-bgc: rgb(140 16 26 / .95);
+  transform: translate(2px, 2px) scale(.96);
+  box-shadow: 1px 1px 0 #000, var(--slf-glow);
+}
+
+/* фонарик выключен: рамка тихо мигает, чтобы кнопку находили в полной темноте */
+button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed) {
+  animation: sl-fl-hint 2.4s steps(1) infinite;
+}
+@keyframes sl-fl-hint {
+  0%   { border-color: rgb(var(--slf-red) / .8); }
+  50%  { border-color: rgb(var(--slf-hot)); }
+}
+
+/* значок */
+.sl-fl-btn__svg {
+  display: block;
+  width: 52%;
+  height: 52%;
+  pointer-events: none;
+  image-rendering: pixelated;
+}
+.sl-fl-btn__sw { fill: rgb(10 2 3); }
+.sl-fl-btn__rays { opacity: 0; }
+.sl-fl-btn.is-lit .sl-fl-btn__rays { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  button.sl-fl-btn,
+  button.sl-fl-btn.is-on { transition: none; }
+  button.sl-fl-btn.is-on:not(.is-lit):not(.is-pressed) { animation: none; }
+}
