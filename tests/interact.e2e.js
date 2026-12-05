@@ -128,7 +128,7 @@ async function mainSuite(browser, prof) {
   await page.waitForFunction(() => window.SL && SL.interact && SL.game);
 
   console.log('Запуск и интерфейс');
-  check('Модуль SL.interact подключён, демо-объекты зарегистрированы', await page.evaluate(() => SL.interact.list().length === 3));
+  check('Модуль SL.interact подключён, демо-объекты и шкафчик зарегистрированы', await page.evaluate(() => SL.interact.has('demo-terminal') && SL.interact.has('demo-generator') && SL.interact.has('locker-main') && !SL.interact.has('demo-locker')));
   check('До начала игры кнопка не показывается', !(await page.evaluate(() => !!document.querySelector('.sl-interact.is-on'))));
   await startNewGame(S);
   check('Игра запущена касанием NEW GAME', await page.evaluate(() => SL.game.isRunning()));
@@ -333,24 +333,27 @@ async function mainSuite(browser, prof) {
   console.log('Сохранения и расходуемый объект');
   const rawNew = await page.evaluate(() => { SL.save.save('test'); return JSON.parse(localStorage.getItem('signalLost.save')); });
   check('Без израсходованных объектов секция «interact» в сохранение не пишется', rawNew && !('interact' in (rawNew.sections || {})), rawNew && rawNew.sections);
-  await at(page, 560, 550);                       // у шкафчиков
+  await at(page, 560, 550);                       // у шкафчиков (головоломка 1: нужен свет фонарика и скрепка)
   await frames(page, 4);
-  check('У шкафчиков цель demo-locker', (await target(page)) === 'demo-locker');
+  check('В темноте у шкафчиков цели нет', (await target(page)) === null);
+  await page.evaluate(() => { SL.flashlight.setCharge(100); SL.flashlight.set(true); SL.inventory.add('paperclip'); });
+  await frames(page, 4);
+  check('У шкафчиков цель locker-main', (await target(page)) === 'locker-main');
   await tapInteract(S);
-  check('Шкафчик: сообщение «Шкафчик пуст.»', (await toast(page)) === 'Шкафчик пуст.');
-  check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('demo-locker')));
+  check('Шкафчик: сообщение «Замок поддался. Внутри: Батарейка»', (await toast(page)) === 'Замок поддался. Внутри: Батарейка', await toast(page));
+  check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
   await frames(page, 3);
   check('После расхода объект пропал из подсказки', (await target(page)) === null && !(await btnState(page)).ready);
   await tapPause(S);                              // пауза делает автосохранение
   const rawUsed = await page.evaluate(() => JSON.parse(localStorage.getItem('signalLost.save')));
-  check('Пауза записала секцию interact.used = [demo-locker]', rawUsed && rawUsed.sections && rawUsed.sections.interact && rawUsed.sections.interact.used.join() === 'demo-locker', rawUsed && rawUsed.sections);
+  check('Пауза записала секцию interact.used = [locker-main]', rawUsed && rawUsed.sections && rawUsed.sections.interact && rawUsed.sections.interact.used.join() === 'locker-main', rawUsed && rawUsed.sections);
   check('Позиция игрока в сохранении на месте', rawUsed && Math.abs(rawUsed.player.x - 560) < 1);
   await tapResume(S);
   await tapPause(S);
   await tapMainMenu(S);
   check('MAIN MENU: игра остановлена', await page.evaluate(() => !SL.game.isRunning()));
   check('MAIN MENU: интерфейс взаимодействия скрыт', !(await rootOn(page)));
-  check('MAIN MENU: расходуемые объекты сброшены вместе с партией', await page.evaluate(() => !SL.interact.isUsed('demo-locker')));
+  check('MAIN MENU: расходуемые объекты сброшены вместе с партией', await page.evaluate(() => !SL.interact.isUsed('locker-main')));
   check('MAIN MENU: trigger() возвращает false', (await page.evaluate(() => SL.interact.trigger())) === false);
 
   // Перезагрузка страницы и CONTINUE
@@ -361,7 +364,7 @@ async function mainSuite(browser, prof) {
   await touch.tap(0, cc.x, cc.y, 60);
   await page.waitForFunction(() => SL.game.isRunning(), null, { timeout: 5000 });
   await frames(page, 4);
-  check('CONTINUE после перезагрузки: шкафчик остался израсходованным', await page.evaluate(() => SL.interact.isUsed('demo-locker')));
+  check('CONTINUE после перезагрузки: шкафчик остался израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
   check('CONTINUE: игрок на сохранённом месте', await page.evaluate(() => Math.abs(SL.player.x - 560) < 1));
   await at(page, 560, 550);
   await frames(page, 4);
@@ -377,10 +380,12 @@ async function mainSuite(browser, prof) {
   await touch.tap(0, nc.x, nc.y, 60);
   await page.waitForFunction(() => SL.game.isRunning(), null, { timeout: 5000 });
   await frames(page, 4);
-  check('NEW GAME: шкафчик снова доступен', !(await page.evaluate(() => SL.interact.isUsed('demo-locker'))));
+  check('NEW GAME: шкафчик снова доступен', !(await page.evaluate(() => SL.interact.isUsed('locker-main'))));
   await at(page, 560, 550);
   await frames(page, 4);
-  check('NEW GAME: у шкафчика снова есть подсказка', (await target(page)) === 'demo-locker');
+  await page.evaluate(() => { SL.flashlight.setCharge(100); SL.flashlight.set(true); });   // шкафчик находится только в свете фонарика
+  await frames(page, 4);
+  check('NEW GAME: у шкафчика снова есть подсказка', (await target(page)) === 'locker-main');
   check('NEW GAME: интерфейс не продублирован после повторных запусков', await page.evaluate(() => document.querySelectorAll('.sl-interact').length === 1 && document.querySelectorAll('.sl-interact-toast').length === 1));
   check('NEW GAME: сохранение перезаписано без секции interact', await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('signalLost.save')); return s && !(s.sections && s.sections.interact); }));
 
