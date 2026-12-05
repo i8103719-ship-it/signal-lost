@@ -111,11 +111,17 @@ async function dragClipTo(S, ax, ay) {            // берём скрепку �
 const lpState = page => page.evaluate(() => ({
   open: SL.lockpick.isOpen(),
   status: document.querySelector('.sl-lp__status').textContent,
-  wrong: document.querySelector('.sl-lp__scene').classList.contains('is-wrong'),
+  slip: document.querySelector('.sl-lp__scene').classList.contains('is-slip'),
   opened: document.querySelector('#sl-lockpick').classList.contains('is-open'),
   clipOn: document.querySelector('.sl-lp__pick').classList.contains('is-on'),
-  paused: SL.game.isPaused()
+  paused: SL.game.isPaused(),
+  pins: SL.lockpick.state()
 }));
+// Этап 3.13: поднять штифт i на высоту lift (остриё на REST_Y − lift под штифтом) и отпустить.
+async function liftPin(S, i, lift) {
+  const L = await S.page.evaluate(() => SL.lockpick.layout());
+  await dragClipTo(S, L.pinX[i], L.restY - lift);
+}
 
 async function startNewGame(S) {
   const c = await center(S.page, '[data-action="new"]');
@@ -376,54 +382,84 @@ async function mainSuite(browser, prof) {
   check('Шкафчик: открылся экран взлома, игра на паузе', await page.evaluate(() => SL.lockpick.isOpen() && SL.game.isPaused()));
   check('Шкафчик: до взлома остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main') && !SL.inventory.has('battery')));
   await frames(page, 3);
-  check('Мини-игра: исходное состояние «ЗАПЕРТО», скрепка в лотке', await page.evaluate(() => { const s = document.querySelector('.sl-lp__status').textContent; return s === 'ЗАПЕРТО' && !document.querySelector('.sl-lp__pick').classList.contains('is-on'); }));
+  check('Мини-игра: исходное состояние «ЗАПЕРТО», скрепка в лотке', await page.evaluate(() => { const s = document.querySelector('.sl-lp__status').textContent; return s === 'ЗАПЕРТО · 0/5' && !document.querySelector('.sl-lp__pick').classList.contains('is-on'); }));
 
-  console.log('Мини-игра взлома (касания)');
+  console.log('Мини-игра взлома (пять штифтов, касания)');
   const tg = await page.evaluate(() => SL.lockpick.target('locker-main'));
-  check('Скрытая точка внутри цилиндра', Math.hypot(tg.x - 88, tg.y - 71) <= 16.01, tg);
+  const LAY = await page.evaluate(() => SL.lockpick.layout());
+  check('Пять штифтов, у каждого своя скрытая высота в допустимых пределах', tg.length === 5 && tg.every(v => v >= 2 && v <= 9) && LAY.pinX.length === 5, tg);
+  await page.evaluate(() => { window.__metal = 0; window.__slip = 0; const a = SL.audio, m = a.metal, sl = a.slip; a.metal = function () { window.__metal++; return m.apply(this, arguments); }; a.slip = function () { window.__slip++; return sl.apply(this, arguments); }; });
+  check('Исходное состояние: «ЗАПЕРТО · 0/5», ни один штифт не встал', await page.evaluate(() => document.querySelector('.sl-lp__status').textContent === 'ЗАПЕРТО · 0/5' && SL.lockpick.state().count === 0));
 
-  await dragClipTo(S, 6, 6);                      // отпустили вне цилиндра
+  await dragClipTo(S, 6, 6);                      // отпустили вне окна замка
   await frames(page, 3);
   let lp = await lpState(page);
-  check('Отпустили вне замка: реакции нет, экран открыт', lp.open && lp.status === 'ЗАПЕРТО' && !lp.wrong && !lp.clipOn, lp);
+  check('Отпустили вне замка: реакции нет, экран открыт', lp.open && lp.status === 'ЗАПЕРТО · 0/5' && !lp.slip && !lp.clipOn && lp.pins.count === 0, lp);
 
-  // Неверное положение внутри цилиндра: точка ≥ 9 px от скрытой, но в пределах лица (радиус 23)
-  let wrongPt = null;
-  for (const [dx, dy] of [[11, 0], [-11, 0], [0, 11], [0, -11], [9, 9], [-9, -9]]) {
-    const q = { x: tg.x + dx, y: tg.y + dy };
-    if (Math.hypot(q.x - 88, q.y - 71) <= 20) { wrongPt = q; break; }
+  // Ошибка: штифт 0 отпущен заметно выше или ниже нужной высоты → падает вниз
+  const bad0 = tg[0] + 3 <= 9 ? tg[0] + 3 : tg[0] - 3;
+  await liftPin(S, 0, bad0);
+  await frames(page, 2);
+  lp = await lpState(page);
+  check('Ошибка: «СОРВАЛОСЬ», штифт не встал, замок закрыт', lp.slip && lp.status === 'СОРВАЛОСЬ · 0/5' && !lp.pins.set[0] && lp.open && !lp.opened, lp);
+  check('Ошибка: щелчка нет, звук «штифт упал» есть', await page.evaluate(() => window.__metal === 0 && window.__slip === 1));
+  await sleep(120);
+  const mid = await page.evaluate(() => SL.lockpick.state().lift[0]);
+  await sleep(700);
+  lp = await lpState(page);
+  check('Штифт возвращается вниз', mid < bad0 && lp.pins.lift[0] === 0 && !lp.pins.set[0], { mid, bad0, lift: lp.pins.lift });
+  check('Через долю секунды замок снова «ЗАПЕРТО», скрепка в лотке', lp.status === 'ЗАПЕРТО · 0/5' && !lp.slip && !lp.clipOn, lp);
+  check('Шкафчик остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main')));
+
+  // Верно: штифты поднимаются по отдельности, каждый со своим щелчком; порядок — 2, 0, 4, 1 (последний, 3, откроет замок)
+  const order = [2, 0, 4, 1];
+  for (let n = 0; n < order.length; n++) {
+    const pin = order[n];
+    await liftPin(S, pin, tg[pin] + (n % 2 ? 0.8 : -0.8));      // в допуске (1.5 px)
+    await frames(page, 3);
+    lp = await lpState(page);
+    check('Штифт ' + (pin + 1) + ' встал: щелчок, «' + (n + 1) + '/5»', lp.pins.set[pin] && lp.pins.count === n + 1 && lp.status === 'ЩЕЛЧОК · ' + (n + 1) + '/5' && !lp.slip, lp);
+    check('Штифт ' + (pin + 1) + ': металлический щелчок прозвучал', await page.evaluate(k => window.__metal === k, n + 1));
+    check('Штифт ' + (pin + 1) + ': остальные штифты не сдвинулись', await page.evaluate(([p, set]) => SL.lockpick.state().lift.every((v, j) => j === p || set.indexOf(j) >= 0 || v === 0), [pin, order.slice(0, n)]), lp.pins);
+    check('Замок ещё закрыт', lp.open && !lp.opened);
   }
-  await dragClipTo(S, wrongPt.x, wrongPt.y);
-  await frames(page, 3);
-  lp = await lpState(page);
-  check('Неверное положение: замок реагирует (тряска, «ЗАКЛИНИЛО»)', lp.wrong && lp.status === 'ЗАКЛИНИЛО' && lp.open && !lp.opened, lp);
-  check('Неверное положение: шкафчик остаётся закрытым', await page.evaluate(() => !SL.interact.isUsed('locker-main')));
-  await sleep(550);
-  lp = await lpState(page);
-  check('Реакция короткая: через долю секунды замок снова «ЗАПЕРТО», скрепка в лотке', lp.open && !lp.wrong && lp.status === 'ЗАПЕРТО' && !lp.clipOn, lp);
-  await dragClipTo(S, wrongPt.x, wrongPt.y);
-  await frames(page, 3);
-  check('Повторная неверная попытка снова вызывает реакцию', (await lpState(page)).wrong);
-  await sleep(550);
+  await sleep(500);
+  check('Установленные штифты остаются поднятыми', await page.evaluate(([o, t]) => { const st = SL.lockpick.state(); return o.every(p => Math.abs(st.lift[p] - t[p]) < 0.01); }, [order, tg]));
+  check('Установленный штифт повторно не поднимается', await (async () => {
+    await liftPin(S, 2, Math.max(0, tg[2] - 3));
+    await frames(page, 2);
+    return page.evaluate(([t]) => Math.abs(SL.lockpick.state().lift[2] - t) < 0.01 && window.__slip === 1, [tg[2]]);
+  })());
 
-  await sleep(100);
-  await dragClipTo(S, tg.x + 1.5, tg.y - 1.5);    // верное положение (в допуске 5.5 px)
-  await frames(page, 3);
+  await liftPin(S, 3, tg[3] + 0.5);               // последний штифт → механизм поворачивается
+  await frames(page, 2);
   lp = await lpState(page);
-  check('Верное положение: замок открыт («ОТКРЫТО»), лампа зелёная', lp.opened && lp.status === 'ОТКРЫТО' && !lp.wrong, lp);
+  check('Все пять штифтов встали: «ПОВОРОТ», ввод заблокирован', lp.pins.count === 5 && lp.status === 'ПОВОРОТ' && lp.open && !lp.opened, lp);
   const cExit = await center(page, '.sl-lp__exit');
   await touch.tap(0, cExit.x, cExit.y, 40);       // пока замок открывается, ВЫХОД заблокирован
   await frames(page, 2);
-  check('Пока замок открывается, ВЫХОД не закрывает экран', (await lpState(page)).open);
+  check('Пока механизм поворачивается, ВЫХОД не закрывает экран', (await lpState(page)).open);
+  await page.waitForFunction(() => document.querySelector('#sl-lockpick').classList.contains('is-open'), null, { timeout: 3000 });
+  lp = await lpState(page);
+  check('Механизм повернулся: «ОТКРЫТО», лампы зелёные', lp.opened && lp.status === 'ОТКРЫТО' && lp.pins.phase === 'open', lp);
+  if (prof.width === 1164) await page.screenshot({ path: path.resolve(__dirname, 'screenshots', 'shot-pad-lockpick-open.png') });
   await page.waitForFunction(() => !SL.lockpick.isOpen(), null, { timeout: 3000 });
   await frames(page, 4);
   check('После успеха экран закрыт, игра продолжается', await page.evaluate(() => !SL.lockpick.isOpen() && !SL.game.isPaused()));
   check('Сообщение «Замок поддался.»', (await toast(page)) === 'Замок поддался.', await toast(page));
   check('Шкафчик отмечен израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
-  check('Батарейка пока не выдаётся, скрепка не удалена', await page.evaluate(() => !SL.inventory.has('battery') && SL.inventory.has('paperclip')));
-  check('Мини-игра для открытого шкафчика больше не запускается', await page.evaluate(() => {
+  check('Скрепка исчезла из инвентаря', await page.evaluate(() => !SL.inventory.has('paperclip') && SL.inventory.count('paperclip') === 0));
+  check('Батарейка пока не выдаётся', await page.evaluate(() => !SL.inventory.has('battery')));
+  check('Повторный взлом невозможен: мини-игра для открытого шкафчика не запускается', await page.evaluate(() => {
     SL.interact.trigger();
     return !SL.lockpick.isOpen() && SL.interact.getTarget() === null;
+  }));
+  check('Повторный взлом невозможен: даже с новой скрепкой экран не открывается', await page.evaluate(() => {
+    SL.inventory.add('paperclip');
+    SL.interact.trigger();
+    const ok = !SL.lockpick.isOpen() && !SL.game.isPaused();
+    SL.inventory.remove('paperclip');
+    return ok;
   }));
   await tapInteract(S);
   await frames(page, 3);
@@ -451,6 +487,7 @@ async function mainSuite(browser, prof) {
   await page.waitForFunction(() => SL.game.isRunning(), null, { timeout: 5000 });
   await frames(page, 4);
   check('CONTINUE после перезагрузки: шкафчик остался израсходованным', await page.evaluate(() => SL.interact.isUsed('locker-main')));
+  check('CONTINUE: скрепки в инвентаре по-прежнему нет', await page.evaluate(() => !SL.inventory.has('paperclip')));
   check('CONTINUE: игрок на сохранённом месте', await page.evaluate(() => Math.abs(SL.player.x - 560) < 1));
   await at(page, 560, 550);
   await frames(page, 4);
