@@ -356,6 +356,16 @@
       }
     }
 
+    // Мини-игра «Стабилизация напряжения» (js/game/voltage-ui.js): экран закрывается, если игру остановили или возобновили снаружи.
+    var VT = window.SL.voltage;
+    if (VT && typeof VT.sync === 'function') {
+      try {
+        VT.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка экрана напряжения:', err);
+      }
+    }
+
     // Этап 3.6: инвентарь очищается при остановке игры (новая партия — пустой инвентарь).
     var V = window.SL.inventory;
     if (V && typeof V.sync === 'function') {
