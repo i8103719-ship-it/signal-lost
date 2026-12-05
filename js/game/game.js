@@ -10,6 +10,7 @@
 // сбрасывается в sync(), когда игра остановлена.
 // Этап 3.8: фонарик (js/game/flashlight.js) — слой темноты рисуется последним поверх всего холста,
 // кнопка фонарика синхронизируется вместе с интерфейсом паузы. Интерфейс (DOM) темнота не затрагивает.
+// Этап 3.9: заряд фонарика расходуется в update() (flashlight.update(dt)); сам заряд, индикатор и батарейки — в flashlight.js.
 
 (function () {
   'use strict';
@@ -206,6 +207,10 @@
 
     window.SL.player.update(dt);
     followCamera(dt);
+
+    // Этап 3.9: расход заряда фонарика. Идёт только в игровом цикле — на паузе цикла нет, заряд не убывает.
+    var flashlight = window.SL.flashlight;
+    if (flashlight && typeof flashlight.update === 'function') flashlight.update(dt);
 
     // Этап 3.2: ближайший объект для взаимодействия ищется после движения игрока (ошибки гасятся внутри модуля).
     var interact = window.SL.interact;
