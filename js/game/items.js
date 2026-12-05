@@ -16,6 +16,9 @@
 //   has(id)               — существует ли такой предмет
 //   list()                — массив id в порядке объявления
 //   name(id) / desc(id)   — текст на текущем языке (settings.lang; по умолчанию ru)
+//   registerUse(id, fn)   — этап 3.9: действие «использовать» для предмета (его подключает модуль-владелец, например фонарик).
+//                           fn(id) возвращает true (применено), false (не применено) или { ok, msg: { ru, en } }.
+//   canUse(id)            — есть ли у предмета действие «использовать»
 //
 // SL.inventory (слоты; один предмет — один слот, стопок нет):
 //   CAPACITY              — число слотов
@@ -25,6 +28,8 @@
 //   list()                — копия: массив id в порядке подбора
 //   size() / isFull() / isEmpty()
 //   clear()               — очистить
+//   use(id)               — этап 3.9: использовать предмет (только пока игра идёт). Применено → предмет убирается из инвентаря
+//                           и делается автосохранение. Возвращает { ok, msg } (msg — { ru, en } или null)
 //   sync()                — сбрасывает инвентарь, когда игра остановлена (вызывает SL.game вместе с остальными sync)
 // Событие window 'sl:inventory-changed' ({ detail: { items: [...] } }) — после любого изменения.
 //
@@ -107,13 +112,21 @@
     };
   }
 
+  var useHandlers = Object.create(null);   // id → function (id): действие «использовать» (этап 3.9)
+
   S.items = {
     TYPES: TYPES.slice(),
     get: function (id) { return byId[id] ? copyDef(byId[id]) : null; },
     has: function (id) { return typeof id === 'string' && !!byId[id]; },
     list: function () { return DEFS.map(function (d) { return d.id; }); },
     name: function (id) { return byId[id] ? byId[id].name[lang()] : ''; },
-    desc: function (id) { return byId[id] ? byId[id].desc[lang()] : ''; }
+    desc: function (id) { return byId[id] ? byId[id].desc[lang()] : ''; },
+    registerUse: function (id, fn) {
+      if (!byId[id] || typeof fn !== 'function') return false;
+      useHandlers[id] = fn;
+      return true;
+    },
+    canUse: function (id) { return typeof id === 'string' && typeof useHandlers[id] === 'function'; }
   };
 
   // ---- Инвентарь ----
@@ -147,6 +160,30 @@
     var n = 0;
     for (var i = 0; i < slots.length; i++) if (slots[i] === id) n++;
     return n;
+  }
+
+  // Использование предмета (этап 3.9). Правила самого действия — в обработчике, который подключил модуль-владелец.
+  function use(id) {
+    var g = S.game;
+    var running = !!(g && typeof g.isRunning === 'function' && g.isRunning());
+    var fn = useHandlers[id];
+    if (!running || typeof fn !== 'function' || slots.indexOf(id) < 0) return { ok: false, msg: null };
+
+    var res;
+    try {
+      res = fn(id);
+    } catch (err) {
+      console.error('[SL.inventory] Ошибка использования «' + id + '»:', err);
+      return { ok: false, msg: null };
+    }
+    var ok = res === true || !!(res && typeof res === 'object' && res.ok);
+    var msg = res && typeof res === 'object' && res.msg ? res.msg : null;
+    if (ok) {
+      remove(id);
+      // Предмет израсходован, эффект применён — фиксируем сразу, чтобы перезагрузка не вернула батарейку при новом заряде.
+      try { if (S.save && typeof S.save.autosave === 'function') S.save.autosave('use'); } catch (e) { /* сохранение не критично */ }
+    }
+    return { ok: ok, msg: msg };
   }
 
   function clear() {
@@ -199,6 +236,7 @@
     isFull: function () { return slots.length >= CAPACITY; },
     isEmpty: function () { return !slots.length; },
     clear: clear,
+    use: use,
     sync: sync
   };
 
