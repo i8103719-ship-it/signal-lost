@@ -10,19 +10,29 @@
 //   • Интерфейс не затемняется: кнопки, джойстик, пауза, инвентарь — это DOM-элементы поверх холста.
 //     Темнота рисуется только внутри холста игры и до них не доходит.
 //
-// Батареек и расхода заряда пока нет — фонарик работает бесконечно.
-// Для будущей батарейки оставлены: SL.flashlight.isOn(), SL.flashlight.set(bool) и событие 'sl:flashlight'.
+// Этап 3.9 — заряд:
+//   • Начальный заряд 8 %, максимум 100 %. Пока фонарик включён, заряд убывает (DRAIN_PER_SEC, % в секунду);
+//     выключен или игра на паузе — не убывает. При 0 % фонарик выключается, включить его без заряда нельзя.
+//   • Заряд показан на экране рядом с кнопкой: полоска и проценты (при низком заряде — красным и с миганием).
+//   • Заряжает батарейка — предмет 'battery' из общей системы предметов (SL.items / SL.inventory, без своего инвентаря):
+//     в панели инвентаря у неё кнопка «Использовать». Модуль подключает действие через SL.items.registerUse('battery', …):
+//     батарейка расходуется, заряд растёт на BATTERY_CHARGE %, но не выше 100 %. Полностью заряженный фонарик батарейку не тратит.
+//   • Заряд хранится в сохранении (секция 'flashlight' через SL.save.register) и восстанавливается при CONTINUE.
+//     Включён ли фонарик — не сохраняется: партия всегда начинается с выключенным.
 //
 // API:
 //   SL.flashlight.isOn()          — включён ли фонарик
-//   SL.flashlight.set(bool)       — включить / выключить (true — состояние изменилось)
+//   SL.flashlight.set(bool)       — включить / выключить (true — состояние изменилось; без заряда включить нельзя)
+//   SL.flashlight.getCharge()     — заряд, % (0…100, дробное)
+//   SL.flashlight.setCharge(n)    — задать заряд (обрезается до 0…100)
+//   SL.flashlight.addCharge(n)    — прибавить заряд; вернёт новый заряд
 //   SL.flashlight.toggle()        — переключить (вернёт новое состояние)
 //   SL.flashlight.getRadius()     — радиус света, px мира
 //   SL.flashlight.setRadius(px)   — сменить радиус (на будущее: улучшения, слабая батарейка)
-//   Служебные (вызывает SL.game): draw(ctx, cam, scale), sync(), reset()
-//   Событие window 'sl:flashlight' ({ detail: { on } }) — состояние изменилось.
+//   Служебные (вызывает SL.game): update(dt), draw(ctx, cam, scale), sync(), reset()
+//   Событие window 'sl:flashlight' ({ detail: { on } }) — фонарик включён / выключен.
+//   Событие window 'sl:flashlight-charge' ({ detail: { charge, percent } }) — изменился показанный процент заряда.
 //
-// Состояние в сохранения не пишется: каждая партия начинается с выключенным фонариком (START_ON).
 // Управление только касаниями (кнопка срабатывает по pointerdown — работает, пока второй палец держит джойстик).
 // Стили — flashlight.css. Обычный скрипт, без ES-модулей.
 
@@ -37,6 +47,11 @@
 
   // ---- Настройки ----
   var START_ON = false;          // состояние в начале каждой партии
+  var START_CHARGE = 8;          // начальный заряд, %
+  var MAX_CHARGE = 100;          // максимальный заряд, %
+  var DRAIN_PER_SEC = 0.25;      // расход при включённом фонарике, % в секунду (100 % ≈ 6 мин 40 с)
+  var BATTERY_CHARGE = 50;       // сколько % добавляет одна батарейка
+  var LOW_CHARGE = 20;           // ниже этого значения индикатор красный и мигает, %
   var DEFAULT_RADIUS = 64;       // радиус света, px мира (спрайт игрока — 32 px)
   var MIN_RADIUS = 16;
   var MAX_RADIUS = 400;
@@ -55,12 +70,21 @@
   ];
 
   var LABEL = { ru: 'Фонарик', en: 'Flashlight' };
+  var MSG = {
+    empty: { ru: 'Фонарик разряжен', en: 'Flashlight is out of charge' },
+    died: { ru: 'Заряд фонарика закончился', en: 'The flashlight has run out of charge' },
+    full: { ru: 'Фонарик уже полностью заряжен', en: 'The flashlight is already fully charged' }
+  };
 
   // ---- Состояние ----
   var on = START_ON;
   var radius = DEFAULT_RADIUS;
+  var charge = START_CHARGE;     // текущий заряд, %
+  var shownPct = -1;             // процент, который сейчас показан в индикаторе
+  var saveRegistered = false;
 
   var btn = null;                // кнопка (создаётся при первом запуске игры)
+  var meter = null;              // индикатор заряда: { root, fill, pct }
   var pressId = null;            // указатель, который держит кнопку
   var pressType = '';
   var wired = false;
@@ -95,9 +119,46 @@
 
   // ---- Состояние фонарика ----
 
+  function say(msg) {
+    try {
+      if (S.interact && typeof S.interact.say === 'function') S.interact.say(msg);
+    } catch (e) { /* сообщение необязательно */ }
+  }
+
+  // Процент для показа: целый, округлённый вверх — пока заряд есть, на экране не 0.
+  function percent() {
+    var p = Math.ceil(charge - 1e-6);
+    return p < 0 ? 0 : (p > MAX_CHARGE ? MAX_CHARGE : p);
+  }
+
+  function setCharge(n) {
+    if (!isNum(n)) return false;
+    var c = Math.min(MAX_CHARGE, Math.max(0, n));
+    if (c === charge) return false;
+    charge = c;
+    renderMeter();
+    if (charge <= 0 && on) {
+      set(false);                                  // заряд кончился — фонарик гаснет
+      say(MSG.died);
+    }
+    return true;
+  }
+
+  function addCharge(n) {
+    if (isNum(n)) setCharge(charge + n);
+    return charge;
+  }
+
+  // Расход заряда. Вызывается из игрового цикла (SL.game.update), на паузе цикла нет — заряд не убывает.
+  function update(dt) {
+    if (!on || !(dt > 0) || !isActive()) return;
+    setCharge(charge - DRAIN_PER_SEC * dt);
+  }
+
   function set(value) {
     var v = !!value;
     if (v === on) return false;
+    if (v && charge <= 0) return false;            // без заряда включить нельзя
     on = v;
     renderButton();
     try {
@@ -107,6 +168,10 @@
   }
 
   function toggle() {
+    if (!on && charge <= 0) {
+      say(MSG.empty);
+      return false;
+    }
     set(!on);
     return on;
   }
@@ -264,6 +329,19 @@
     // Click не нужен (действие уже выполнено по pointerdown) и не должен срабатывать от клавиатуры.
     btn.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); });
 
+    // Индикатор заряда: полоска и проценты слева от кнопки. Касаний не принимает.
+    var root = el('div', 'sl-fl-charge');
+    root.id = 'sl-fl-charge';
+    root.setAttribute('role', 'status');
+    var bar = el('span', 'sl-fl-charge__bar');
+    var fill = el('i', 'sl-fl-charge__fill');
+    bar.appendChild(fill);
+    var pct = el('span', 'sl-fl-charge__pct');
+    root.appendChild(bar);
+    root.appendChild(pct);
+    meter = { root: root, fill: fill, pct: pct };
+
+    document.body.appendChild(root);
     document.body.appendChild(btn);
     return true;
   }
@@ -280,9 +358,26 @@
     document.addEventListener('visibilitychange', releasePress);
   }
 
+  function renderMeter() {
+    var p = percent();
+    if (p !== shownPct) {
+      shownPct = p;
+      try {
+        window.dispatchEvent(new CustomEvent('sl:flashlight-charge', { detail: { charge: charge, percent: p } }));
+      } catch (e) { /* необязательно */ }
+    }
+    if (!meter) return;
+    meter.pct.textContent = p + '%';
+    meter.fill.style.width = (charge / MAX_CHARGE * 100).toFixed(1) + '%';
+    meter.root.classList.toggle('is-low', p <= LOW_CHARGE);
+    meter.root.classList.toggle('is-empty', p <= 0);
+    meter.root.setAttribute('aria-label', LABEL[lang()] + ': ' + p + '%');
+  }
+
   function renderButton() {
     if (!btn) return;
     btn.classList.toggle('is-lit', on);
+    btn.classList.toggle('is-empty', charge <= 0);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     btn.setAttribute('aria-label', LABEL[lang()]);
   }
@@ -293,6 +388,9 @@
   function reset() {
     releasePress();
     set(START_ON);
+    setCharge(START_CHARGE);                       // новая партия — заряд снова 8 %
+    renderMeter();
+    renderButton();
   }
 
   // Приводит интерфейс в соответствие с состоянием игры. Вызывает SL.game при start / stop / pause / resume.
@@ -312,9 +410,47 @@
     }
 
     if (btn) {
-      btn.classList.toggle('is-on', active);       // кнопка видна, только пока игра идёт и не на паузе
+      btn.classList.toggle('is-on', active);       // кнопка и индикатор видны, только пока игра идёт и не на паузе
       btn.setAttribute('aria-hidden', active ? 'false' : 'true');
+      if (meter) {
+        meter.root.classList.toggle('is-on', active);
+        meter.root.setAttribute('aria-hidden', active ? 'false' : 'true');
+      }
       renderButton();
+      renderMeter();
+    }
+    tryRegisterSave();
+  }
+
+  // ---- Батарейка (общая система предметов) ----
+
+  // Действие «Использовать» для предмета 'battery'. Вызывает SL.inventory.use: при успехе предмет убирается из инвентаря.
+  function useBattery() {
+    if (charge >= MAX_CHARGE - 1e-6) return { ok: false, msg: MSG.full };       // батарейка не расходуется
+    addCharge(BATTERY_CHARGE);
+    var p = percent();
+    return { ok: true, msg: { ru: 'Фонарик заряжен: ' + p + '%', en: 'Flashlight charged: ' + p + '%' } };
+  }
+
+  function tryRegisterUse() {
+    if (S.items && typeof S.items.registerUse === 'function') S.items.registerUse('battery', useBattery);
+  }
+
+  // ---- Сохранения (этап 3.1) ----
+
+  function getState() {
+    return { charge: Math.round(charge * 100) / 100 };
+  }
+
+  function setState(d) {
+    var c = d && typeof d === 'object' ? d.charge : undefined;
+    setCharge(isNum(c) ? c : START_CHARGE);        // повреждённые данные — начальный заряд
+  }
+
+  function tryRegisterSave() {
+    if (saveRegistered) return;
+    if (S.save && typeof S.save.register === 'function') {
+      saveRegistered = !!S.save.register('flashlight', { get: getState, set: setState });
     }
   }
 
@@ -324,8 +460,16 @@
     toggle: toggle,
     getRadius: function () { return radius; },
     setRadius: setRadius,
+    MAX_CHARGE: MAX_CHARGE,
+    getCharge: function () { return charge; },
+    setCharge: setCharge,
+    addCharge: addCharge,
+    update: update,
     draw: draw,
     sync: sync,
     reset: reset
   };
+
+  tryRegisterUse();
+  tryRegisterSave();
 })(window.SL = window.SL || {});
