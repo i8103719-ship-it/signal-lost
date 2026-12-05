@@ -1,0 +1,305 @@
+/* =====================================================================
+   Этап 3.7 — интерфейс инвентаря (js/game/inventory-ui.js)
+
+   <button id="sl-bag-btn" class="sl-bag-btn">…</button>        — рюкзак, правый верхний угол, под кнопкой PAUSE
+   <div id="sl-bag" class="sl-bag"><div class="sl-bag__card">   — затемнённая панель: сетка 2×3 и описание
+   Состояние: .is-on (ставит inventory-ui.js). body.sl-bag-open прячет панель паузы PAUSED.
+   z-index: канвас (5) < джойстик / взаимодействие (6) < PAUSE и рюкзак (7) < панели (8) < #rotate (9).
+   Глобальные button-стили из style.css перекрываются селекторами button.класс[:состояние].
+   ===================================================================== */
+
+.sl-bag-btn,
+.sl-bag {
+  --slb-red: 193 18 31;
+  --slb-dark: 74 13 18;
+  --slb-hot: 255 59 48;
+  --slb-gap: clamp(10px, 2.6vmin, 24px);
+  --slb-h: clamp(44px, 11vmin, 54px);          /* высота кнопки PAUSE */
+  --slb-slot: clamp(50px, 16vmin, 84px);       /* сторона ячейки */
+}
+
+/* Во время инвентаря панель паузы не показывается (игра при этом на паузе). */
+body.sl-bag-open .sl-pause { display: none; }
+
+/* ---------- кнопка рюкзака ---------- */
+button.sl-bag-btn {
+  position: fixed;
+  top: calc(env(safe-area-inset-top, 0px) + var(--slb-gap) + var(--slb-h) + 8px);
+  right: calc(env(safe-area-inset-right, 0px) + var(--slb-gap));
+  z-index: 7;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5em;
+  min-width: 44px;
+  min-height: 44px;
+  height: var(--slb-h);
+  margin: 0;
+  padding: 0 clamp(8px, 2vmin, 14px);
+  font: 700 clamp(11px, 2.6vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .1em;
+  color: rgb(224 180 176);
+  background: rgb(10 2 3 / .82);
+  border: 2px solid rgb(var(--slb-red) / .9);
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .6);
+  text-shadow: 1px 1px 0 #000;
+
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s, background .12s steps(2), border-color .12s steps(2);
+}
+button.sl-bag-btn.is-on {
+  opacity: .85;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s steps(4), visibility 0s, background .12s steps(2), border-color .12s steps(2);
+}
+button.sl-bag-btn.is-max { border-color: rgb(var(--slb-hot)); color: rgb(255 214 208); }
+button.sl-bag-btn:focus-visible,
+button.sl-bag-btn:active {
+  opacity: 1;
+  color: #fff;
+  background: rgb(var(--slb-dark) / .95);
+  border-color: rgb(var(--slb-hot));
+  padding: 0 clamp(8px, 2vmin, 14px);
+  outline: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 14px rgb(var(--slb-hot) / .45);
+}
+button.sl-bag-btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000, 0 0 14px rgb(var(--slb-hot) / .45); }
+@media (hover: hover) {
+  button.sl-bag-btn:hover {
+    opacity: 1;
+    color: #fff;
+    background: rgb(var(--slb-dark) / .95);
+    border-color: rgb(var(--slb-hot));
+    padding: 0 clamp(8px, 2vmin, 14px);
+  }
+}
+.sl-bag-btn__icon {
+  flex: none;
+  width: clamp(18px, 4.6vmin, 26px);
+  height: auto;
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+}
+.sl-bag-btn__count { display: block; white-space: nowrap; }
+
+/* ---------- панель ---------- */
+.sl-bag {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 8px)
+    calc(env(safe-area-inset-right, 0px) + 12px)
+    calc(env(safe-area-inset-bottom, 0px) + 8px)
+    calc(env(safe-area-inset-left, 0px) + 12px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / .35) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 50%, rgb(var(--slb-dark) / .35) 0%, rgb(0 0 0 / 0) 60%),
+    rgb(0 0 0 / .82);
+
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;                          /* панель не прокручивается и не масштабируется */
+}
+.sl-bag.is-on {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity .2s steps(4), visibility 0s;
+}
+
+.sl-bag__card {
+  box-sizing: border-box;
+  width: min(100%, 680px);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 2vmin, 16px);
+  padding: clamp(10px, 2.6vmin, 20px);
+  background: rgb(8 4 5 / .94);
+  border: 2px solid rgb(var(--slb-red) / .9);
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .7), 0 0 30px rgb(var(--slb-red) / .2);
+  color: rgb(224 220 218);
+  font-family: "Courier New", ui-monospace, monospace;
+}
+
+/* заголовок */
+.sl-bag__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: clamp(6px, 1.6vmin, 12px);
+  border-bottom: 1px solid rgb(var(--slb-red) / .5);
+}
+.sl-bag__title {
+  flex: 1;
+  font-weight: 700;
+  font-size: clamp(14px, 3.6vmin, 20px);
+  letter-spacing: .3em;
+  color: rgb(var(--slb-hot));
+  text-shadow: 1px 1px 0 #000, 0 0 10px rgb(var(--slb-hot) / .4);
+}
+.sl-bag__count {
+  font-size: clamp(11px, 2.8vmin, 14px);
+  letter-spacing: .15em;
+  color: rgb(224 180 176);
+}
+button.sl-bag__close {
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  letter-spacing: 0;
+  text-indent: 0;
+  text-align: center;
+  font: 700 28px/1 "Courier New", ui-monospace, monospace;
+  color: rgb(224 180 176);
+  background: rgb(10 2 3 / .9);
+  border: 2px solid rgb(var(--slb-red) / .9);
+  border-radius: 0;
+  box-shadow: 2px 2px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button.sl-bag__close:hover,
+button.sl-bag__close:focus-visible,
+button.sl-bag__close:active {
+  padding: 0;
+  color: #fff;
+  background: rgb(var(--slb-dark) / .95);
+  border-color: rgb(var(--slb-hot));
+  outline: 0;
+}
+button.sl-bag__close:active { transform: translate(2px, 2px); box-shadow: 0 0 0 #000; }
+
+/* тело: сетка слева, описание справа */
+.sl-bag__body {
+  display: flex;
+  align-items: stretch;
+  gap: clamp(10px, 3vmin, 22px);
+  min-height: 0;
+}
+
+/* сетка 2 столбца × 3 ряда */
+.sl-bag__grid {
+  flex: none;
+  display: grid;
+  grid-template-columns: repeat(2, var(--slb-slot));
+  grid-template-rows: repeat(3, var(--slb-slot));
+  gap: clamp(6px, 1.6vmin, 10px);
+}
+button.sl-bag__slot {
+  box-sizing: border-box;
+  width: var(--slb-slot);
+  height: var(--slb-slot);
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgb(6 6 7 / .9);
+  border: 2px solid rgb(var(--slb-red) / .35);
+  border-radius: 0;
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .6);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-bag__slot.is-full { border-color: rgb(var(--slb-red) / .8); background: rgb(24 6 8 / .92); }
+button.sl-bag__slot.is-sel,
+button.sl-bag__slot.is-sel:hover,
+button.sl-bag__slot.is-sel:active {
+  padding: 0;
+  border-color: rgb(var(--slb-hot));
+  box-shadow: 2px 2px 0 #000, 0 0 12px rgb(var(--slb-hot) / .55);
+}
+button.sl-bag__slot:hover,
+button.sl-bag__slot:active,
+button.sl-bag__slot:focus-visible { padding: 0; outline: 0; }
+.sl-bag__icon {
+  width: 66%;
+  height: 66%;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
+/* описание */
+.sl-bag__detail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: clamp(8px, 2vmin, 14px);
+  padding: clamp(8px, 2vmin, 14px);
+  background: rgb(6 6 7 / .7);
+  border: 1px solid rgb(var(--slb-red) / .45);
+  border-left: 3px solid rgb(var(--slb-hot));
+}
+.sl-bag__pic {
+  flex: none;
+  box-sizing: border-box;
+  width: clamp(44px, 13vmin, 72px);
+  height: clamp(44px, 13vmin, 72px);
+  padding: 6px;
+  background: rgb(24 6 8 / .92);
+  border: 2px solid rgb(var(--slb-red) / .8);
+}
+.sl-bag__pic.is-empty { border-color: rgb(var(--slb-red) / .3); background: rgb(6 6 7 / .9); }
+.sl-bag__pic canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.sl-bag__info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; touch-action: pan-y; }
+.sl-bag__name {
+  font-weight: 700;
+  font-size: clamp(13px, 3.4vmin, 19px);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  text-shadow: 1px 1px 0 #000;
+}
+.sl-bag__line {
+  font-size: clamp(10px, 2.5vmin, 13px);
+  letter-spacing: .1em;
+  color: rgb(224 180 176);
+}
+.sl-bag__desc {
+  margin-top: 4px;
+  font-size: clamp(11px, 2.8vmin, 15px);
+  line-height: 1.4;
+  letter-spacing: .04em;
+  color: rgb(214 208 206);
+}
+
+/* низкий экран (телефон в горизонтали) */
+@media (max-height: 420px) {
+  .sl-bag__card { gap: 6px; padding: 8px 12px; }
+  .sl-bag__head { padding-bottom: 4px; }
+  button.sl-bag__close { width: 40px; height: 40px; font-size: 24px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.sl-bag-btn,
+  button.sl-bag-btn.is-on,
+  .sl-bag,
+  .sl-bag.is-on { transition: none; }
+}
