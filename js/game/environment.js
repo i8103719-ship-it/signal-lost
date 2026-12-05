@@ -1447,6 +1447,21 @@ function paintWalls(g, env) {
   warnPlate(g, rnd, W - 140, H - 14, 24, 10);
 }
 
+// Этап 3.5.1: в стенах прежней комнаты появились дверные проёмы — трубы и щитки в них не рисуем.
+function clearDoorways(g, doors) {
+  if (!doors || !doors.length) return;
+
+  g.save();
+  g.globalCompositeOperation = 'destination-out';
+
+  for (var i = 0; i < doors.length; i++) {
+    var d = doors[i];
+    g.fillRect(d.x, d.y, d.w, d.h);
+  }
+
+  g.restore();
+}
+
 // ---------------------------------------------------------------------------
 // Сборка и вывод
 // ---------------------------------------------------------------------------
@@ -1456,9 +1471,12 @@ var broken = false;
 
 function build() {
   var w = world();
+  // Этап 3.5.1: декор оформляет прежнюю комнату (960×640) и остаётся на тех же координатах.
+  // Слои рисуются только по её размеру — карта станции больше, но память не тратится на пустые холсты.
+  var legacy = w.legacyRoom || null;
   var env = {
-    W: w.width || FALLBACK_W,
-    H: w.height || FALLBACK_H,
+    W: legacy ? legacy.w : (w.width || FALLBACK_W),
+    H: legacy ? legacy.h : (w.height || FALLBACK_H),
     T: w.wallThickness || FALLBACK_WALL
   };
 
@@ -1473,6 +1491,7 @@ function build() {
   paintGround(out.ground.getContext('2d'), env);
   paintProps(out.props.getContext('2d'), env);
   paintWalls(out.walls.getContext('2d'), env);
+  clearDoorways(out.walls.getContext('2d'), w.doors);
 
   return out;
 }
