@@ -59,6 +59,14 @@
       }
     },
     {
+      id: 'paperclip', type: 'key',
+      name: { ru: 'Скрепка', en: 'Paperclip' },
+      desc: {
+        ru: 'Тонкая стальная скрепка. Хватит, чтобы поддеть простой замок.',
+        en: 'A thin steel paperclip. Might be enough to pick a simple lock.'
+      }
+    },
+    {
       id: 'battery', type: 'power',
       name: { ru: 'Батарейка', en: 'Battery' },
       desc: {
