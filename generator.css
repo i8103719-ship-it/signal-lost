@@ -1,0 +1,370 @@
+/* =====================================================================
+   Пульт запуска генератора — только интерфейс (js/game/generator-ui.js).
+
+   <div id="sl-generator" class="sl-gn">
+     <div class="sl-gn__alarm"></div>                          — красный отсвет аварийной лампы
+     <div class="sl-gn__card">
+       <div class="sl-gn__head">…таймер испытания .sl-gn__timer, кнопка .sl-gn__exit…</div>
+       <div class="sl-gn__body">
+         <section class="sl-gn__panel sl-gn__fuel">   — индикатор топлива
+         <section class="sl-gn__panel sl-gn__rpm">    — тахометр
+         <section class="sl-gn__panel sl-gn__ctrl">   — три рычага (.sl-gn__sw) и кнопка запуска (.sl-gn__start)
+   Состояния: .is-on (экран открыт); у рычага .is-on (включён); у кнопки запуска .is-down (нажата).
+   body.sl-gn-open прячет панель паузы. z-index как у экрана взлома и щитка: 8 (выше джойстика, ниже #rotate).
+   Глобальные button-стили из style.css перекрываются селекторами button.класс[:состояние].
+   ===================================================================== */
+
+.sl-gn {
+  --gn-red: 193 18 31;
+  --gn-dark: 74 13 18;
+  --gn-hot: 255 59 48;
+  --gn-green: 61 220 106;
+
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 6px)
+    calc(env(safe-area-inset-right, 0px) + 10px)
+    calc(env(safe-area-inset-bottom, 0px) + 6px)
+    calc(env(safe-area-inset-left, 0px) + 10px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / .35) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 50%, rgb(var(--gn-dark) / .4) 0%, rgb(0 0 0 / 0) 65%),
+    rgb(2 1 2 / .95);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+.sl-gn.is-on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s steps(4), visibility 0s; }
+
+body.sl-gn-open .sl-pause { display: none; }
+
+.sl-gn__alarm {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgb(var(--gn-hot) / .26) 0%, rgb(var(--gn-red) / .1) 35%, transparent 70%),
+    radial-gradient(ellipse at 0% 0%, rgb(var(--gn-hot) / .16) 0%, transparent 45%);
+  animation: sl-gn-alarm 2.4s steps(6) infinite;
+}
+@keyframes sl-gn-alarm { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+
+/* ---------- корпус пульта ---------- */
+.sl-gn__card {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 1000px);
+  height: 100%;
+  max-height: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1.4vmin, 12px);
+  padding: clamp(6px, 2vmin, 16px);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .02) 0 1px, transparent 1px 5px),   /* шлифовка металла */
+    linear-gradient(180deg, rgb(24 27 31 / .98), rgb(10 11 13 / .98));
+  border: 3px solid #000;
+  outline: 2px solid rgb(var(--gn-red) / .85);
+  outline-offset: -5px;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .06), 0 0 30px rgb(var(--gn-red) / .22);
+  color: rgb(224 220 218);
+  font-family: "Courier New", ui-monospace, monospace;
+}
+/* болты по углам корпуса */
+.sl-gn__card::before,
+.sl-gn__card::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  width: 4px;
+  height: 4px;
+  background: #8d97a1;
+  box-shadow: 0 0 0 1px #000, 1px 1px 0 1px #3a424b;
+  pointer-events: none;
+}
+.sl-gn__card::before { left: 3px; }
+.sl-gn__card::after { right: 3px; }
+
+/* ---------- заголовок ---------- */
+.sl-gn__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vmin, 14px);
+  padding: 0 clamp(4px, 1vmin, 8px) clamp(4px, 1.2vmin, 8px);
+  border-bottom: 1px solid rgb(var(--gn-red) / .5);
+}
+.sl-gn__lamps { flex: none; display: flex; gap: 5px; }
+.sl-gn__bulb {
+  width: clamp(10px, 2.4vmin, 15px);
+  height: clamp(10px, 2.4vmin, 15px);
+  background: rgb(var(--gn-hot));
+  box-shadow: 0 0 9px rgb(var(--gn-hot) / .95), 0 0 0 2px #000;
+  animation: sl-gn-bulb 1.4s steps(2) infinite;
+}
+.sl-gn__bulb.is-b { animation-delay: .7s; }
+@keyframes sl-gn-bulb { 0%, 55% { opacity: 1; } 60%, 100% { opacity: .2; } }
+
+.sl-gn__titles { flex: 1; min-width: 0; }
+.sl-gn__title {
+  font-weight: 700;
+  font-size: clamp(12px, 3.2vmin, 19px);
+  letter-spacing: .2em;
+  color: rgb(var(--gn-hot));
+  text-shadow: 1px 1px 0 #000, 0 0 10px rgb(var(--gn-hot) / .4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-gn__statusrow { margin-top: 2px; display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sl-gn__slamp {
+  flex: none;
+  width: clamp(7px, 1.8vmin, 10px);
+  height: clamp(7px, 1.8vmin, 10px);
+  background: rgb(var(--gn-hot));
+  box-shadow: 0 0 7px rgb(var(--gn-hot) / .9), 0 0 0 2px #000;
+  animation: sl-gn-bulb 1s steps(2) infinite;
+}
+.sl-gn__status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(9px, 2.2vmin, 13px);
+  letter-spacing: .22em;
+  color: rgb(224 180 176);
+}
+
+/* таймер испытания: ЖК-табло */
+.sl-gn__timer {
+  flex: none;
+  box-sizing: border-box;
+  padding: clamp(2px, .7vmin, 5px) clamp(8px, 2vmin, 14px);
+  text-align: center;
+  background: #050607;
+  border: 2px solid rgb(var(--gn-red) / .8);
+  box-shadow: 2px 2px 0 #000, inset 0 0 0 1px rgb(0 0 0 / .7), inset 0 0 12px rgb(var(--gn-red) / .2);
+}
+.sl-gn__tlabel { font-size: clamp(8px, 1.9vmin, 11px); letter-spacing: .24em; color: rgb(224 180 176 / .8); }
+.sl-gn__tval {
+  font-weight: 700;
+  font-size: clamp(18px, 5.6vmin, 32px);
+  line-height: 1.05;
+  letter-spacing: .08em;
+  color: rgb(var(--gn-hot));
+  text-shadow: 2px 2px 0 #000, 0 0 12px rgb(var(--gn-hot) / .6);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- кнопка ВЫХОД ---------- */
+button.sl-gn__exit {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 clamp(10px, 2.4vmin, 18px);
+  font: 700 clamp(11px, 2.7vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .2em;
+  text-indent: 0;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  background: rgb(var(--gn-dark) / .95);
+  border: 2px solid rgb(var(--gn-hot));
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--gn-hot) / .35);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-gn__exit:hover,
+button.sl-gn__exit:focus-visible,
+button.sl-gn__exit:active { padding: 0 clamp(10px, 2.4vmin, 18px); color: #fff; background: rgb(140 16 26 / .95); outline: 0; }
+button.sl-gn__exit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+.sl-gn__exit-x { font-size: 1.9em; line-height: .6; letter-spacing: 0; }
+.sl-gn__exit-text { margin-right: -.2em; }
+
+/* ---------- тело: топливо | тахометр | управление ---------- */
+.sl-gn__body { flex: 1; min-height: 0; display: flex; align-items: stretch; gap: clamp(6px, 1.8vmin, 16px); }
+
+.sl-gn__panel {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(3px, 1vmin, 8px);
+  padding: clamp(4px, 1.2vmin, 9px);
+  background: rgb(6 6 7 / .7);
+  border: 1px solid rgb(var(--gn-red) / .5);
+  border-top: 3px solid rgb(var(--gn-hot));
+  box-shadow: inset 0 0 14px rgb(var(--gn-red) / .12);
+}
+.sl-gn__fuel { flex: none; width: clamp(92px, 19%, 170px); }
+.sl-gn__rpm { flex: 1 1 0; }
+.sl-gn__ctrl { flex: none; width: clamp(214px, 38%, 380px); }
+
+.sl-gn__ptop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: clamp(10px, 2.4vmin, 14px); }
+.sl-gn__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: clamp(9px, 2.2vmin, 12px);
+  font-weight: 700;
+  letter-spacing: .16em;
+  color: rgb(255 214 208);
+}
+
+/* рамка прибора: чёрное окно, рисунок вписывается целиком */
+.sl-gn__frame { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #000; border: 2px solid #000; box-shadow: 0 0 0 1px rgb(255 255 255 / .06); }
+canvas.sl-gn__cv,
+canvas.sl-gn__swcv,
+canvas.sl-gn__startcv {
+  display: block;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+canvas.sl-gn__cv { width: 100%; height: 100%; object-fit: contain; }
+
+.sl-gn__readrow { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: clamp(12px, 3vmin, 18px); }
+.sl-gn__readrow.is-center { justify-content: center; gap: .6em; }
+.sl-gn__read {
+  font-weight: 700;
+  font-size: clamp(12px, 3.4vmin, 20px);
+  letter-spacing: .08em;
+  color: rgb(var(--gn-hot));
+  text-shadow: 1px 1px 0 #000, 0 0 8px rgb(var(--gn-hot) / .5);
+  font-variant-numeric: tabular-nums;
+}
+.sl-gn__unit { font-size: clamp(9px, 2.2vmin, 12px); letter-spacing: .18em; color: rgb(224 180 176 / .8); }
+.sl-gn__lowtext { font-size: clamp(8px, 2vmin, 11px); font-weight: 700; letter-spacing: .12em; color: rgb(var(--gn-hot)); animation: sl-gn-bulb 1s steps(2) infinite; }
+
+/* красная лампа «МАЛО» */
+.sl-gn__lowlamp, .sl-gn__swlamp {
+  flex: none;
+  width: clamp(8px, 2vmin, 12px);
+  height: clamp(8px, 2vmin, 12px);
+  background: #3a0d10;
+  box-shadow: 0 0 0 2px #000;
+}
+.sl-gn__lowlamp.is-on { background: rgb(var(--gn-hot)); box-shadow: 0 0 8px rgb(var(--gn-hot) / .95), 0 0 0 2px #000; animation: sl-gn-bulb 1s steps(2) infinite; }
+
+/* ---------- рычаги ---------- */
+.sl-gn__sws { flex: 1; min-height: 0; display: flex; gap: clamp(4px, 1.2vmin, 10px); }
+button.sl-gn__sw {
+  flex: 1 1 0;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: clamp(2px, .8vmin, 6px);
+  text-align: center;
+  text-indent: 0;
+  letter-spacing: 0;
+  color: rgb(224 220 218);
+  background: rgb(10 11 13 / .6);
+  border: 1px solid rgb(255 255 255 / .08);
+  border-left: 1px solid rgb(255 255 255 / .08);
+  border-radius: 0;
+  box-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-gn__sw:hover,
+button.sl-gn__sw:focus-visible,
+button.sl-gn__sw:active { padding: 3px 2px; color: #fff; background: rgb(30 12 14 / .7); border-left-color: rgb(255 255 255 / .08); box-shadow: none; outline: 0; }
+button.sl-gn__sw:focus-visible { outline: 2px solid rgb(var(--gn-hot)); outline-offset: -2px; }
+canvas.sl-gn__swcv { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
+.sl-gn__swlamp { margin-top: 1px; }
+.sl-gn__swlamp.is-on { background: rgb(var(--gn-green)); box-shadow: 0 0 8px rgb(var(--gn-green) / .9), 0 0 0 2px #000; }
+button.sl-gn__sw:not(.is-on) .sl-gn__swlamp { background: rgb(var(--gn-hot)); box-shadow: 0 0 6px rgb(var(--gn-hot) / .7), 0 0 0 2px #000; opacity: .55; }
+.sl-gn__swname {
+  flex: none;
+  max-width: 100%;
+  font-size: clamp(8px, 2vmin, 11px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: .06em;
+  color: rgb(255 214 208);
+  overflow-wrap: anywhere;
+  min-height: 2.3em;                         /* две строки у всех подписей: рычаги стоят на одной высоте */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ---------- кнопка запуска двигателя ---------- */
+.sl-gn__startwrap { flex: none; display: flex; }
+button.sl-gn__start {
+  flex: 1;
+  box-sizing: border-box;
+  min-height: 52px;
+  height: clamp(52px, 19vh, 92px);
+  margin: 0;
+  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(6px, 1.6vmin, 12px);
+  font: 700 clamp(12px, 3.2vmin, 18px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .24em;
+  text-indent: 0;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  background: linear-gradient(180deg, rgb(32 36 41), rgb(16 18 21));
+  border: 2px solid #000;
+  border-left: 2px solid #000;
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .1), 0 0 14px rgb(var(--gn-red) / .3);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-gn__start:hover,
+button.sl-gn__start:focus-visible,
+button.sl-gn__start:active { padding: 2px 8px; color: #fff; border-left-color: #000; outline: 0; }
+button.sl-gn__start:focus-visible { box-shadow: 3px 3px 0 #000, 0 0 0 2px rgb(var(--gn-hot)); }
+button.sl-gn__start.is-down { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000, inset 0 0 12px rgb(0 0 0 / .8); color: rgb(var(--gn-hot)); background: linear-gradient(180deg, rgb(14 15 17), rgb(24 27 31)); }
+canvas.sl-gn__startcv { flex: none; height: 100%; max-height: 76px; width: auto; aspect-ratio: 1; object-fit: contain; }
+.sl-gn__starttext { min-width: 0; }
+
+/* ---------- низкий экран (телефон в горизонтали) ---------- */
+@media (max-height: 420px) {
+  .sl-gn { padding-top: calc(env(safe-area-inset-top, 0px) + 3px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 3px); }
+  .sl-gn__card { gap: 4px; padding: 5px 9px; outline-offset: -4px; }
+  .sl-gn__head { padding-bottom: 3px; }
+  .sl-gn__panel { padding: 3px 5px; gap: 3px; }
+  button.sl-gn__start { height: 52px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-gn, .sl-gn.is-on { transition: none; }
+  .sl-gn__alarm { animation: none; opacity: .7; }
+  .sl-gn__bulb, .sl-gn__slamp, .sl-gn__lowlamp.is-on, .sl-gn__lowtext { animation: none; }
+}
