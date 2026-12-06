@@ -1,0 +1,204 @@
+# tests/generator.e2e.py — генератор, часть 1/2: подготовка (порядок рычагов) и ручной запуск (ритм, 20 с, тахометр).
+# Запуск: python3 tests/generator.e2e.py   (Chromium с эмуляцией Android-касаний через CDP, НЕ реальное устройство)
+# Переменная SHOTS=<папка> — сохранить скриншоты.
+import os, sys, time, pathlib
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+URL = 'file://' + str(ROOT / 'index.html')
+SHOTS = os.environ.get('SHOTS', '')
+ok = bad = 0
+
+def check(name, cond, detail=None):
+    global ok, bad
+    if cond:
+        ok += 1; print('  ✓ ' + name)
+    else:
+        bad += 1; print('  ✗ ' + name + (' — ' + str(detail) if detail is not None else ''))
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    ctx = br.new_context(viewport={'width': 915, 'height': 412}, device_scale_factor=2, is_mobile=True, has_touch=True,
+                         user_agent='Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36')
+    page = ctx.new_page(); errs = []
+    page.on('pageerror', lambda e: errs.append(str(e)))
+    page.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+    cdp = ctx.new_cdp_session(page)
+
+    def touch_down(x, y, i=1): cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y, 'id': i}]})
+    def touch_up(x, y, i=1): cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    def tap(x, y, hold=0.03):
+        touch_down(x, y); time.sleep(hold); touch_up(x, y)
+    def center(sel):
+        return page.evaluate("""s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width, r.height]; }""", sel)
+    def tap_sel(sel, hold=0.03):
+        c = center(sel); tap(c[0], c[1], hold); time.sleep(0.12)
+    def sw(id): return '.sl-gn__sw[data-sw="%s"]' % id
+    def st(): return page.evaluate('SL.generator.state()')
+    def msg(): return page.evaluate("(() => { const m = document.querySelector('.sl-gn__msg'); return m.classList.contains('is-on') ? m.innerText.trim() : ''; })()")
+    def frames(n=4): page.evaluate("k => new Promise(r => { let i = 0; (function f() { if (++i > k) r(); else requestAnimationFrame(f); })(); })", n)
+    def shot(name):
+        if SHOTS: page.screenshot(path=os.path.join(SHOTS, name + '.png'))
+    def open_gen():
+        page.evaluate("SL.game.start()"); frames(4)
+        r = page.evaluate("SL.generator.open()"); frames(4); return r
+
+    page.goto(URL); page.wait_for_timeout(300)
+    print('Подключение')
+    check('SL.generator и новые методы', page.evaluate("typeof SL.generator.pressSwitch === 'function' && typeof SL.generator.pressStart === 'function'"))
+    check('Новые звуки добавлены в SL.audio', page.evaluate("['toggle','deny','starter','sputter','engineStart','stall'].every(n => typeof SL.audio[n] === 'function')"))
+    check('Время испытания 20 с, рабочая зона внутри шкалы', page.evaluate("(() => { const l = SL.generator.layout(); return l.trialSeconds === 20 && l.workZone[0] > 0 && l.workZone[1] < l.redline && l.redline < l.rpmMax; })()"))
+
+    print('Открытие пульта')
+    check('Пульт открывается при запущенной игре', open_gen() is True)
+    s = st()
+    check('Фаза prep, все рычаги выключены, таймер 20', s['phase'] == 'prep' and not any(s['switches'].values()) and round(s['timer']) == 20, s)
+    check('Кнопка запуска заблокирована (класс is-locked)', page.evaluate("document.querySelector('.sl-gn__start').classList.contains('is-locked')"))
+    check('Таймер на табло 00:20', page.inner_text('.sl-gn__tval').strip() == '00:20')
+    shot('1-prep')
+
+    print('Подготовка: порядок')
+    tap_sel('.sl-gn__start')
+    check('Касание заблокированной кнопки: предупреждение', 'заблокирован' in msg(), msg())
+    check('…попытка не началась', st()['phase'] == 'prep')
+    tap_sel(sw('power'))
+    check('Питание до клапана: предупреждение «сначала клапан»', 'клапан' in msg(), msg())
+    check('…рычаг питания не включился', st()['switches']['power'] is False)
+    tap_sel(sw('ignition'))
+    check('Зажигание до клапана: то же предупреждение', 'клапан' in msg(), msg())
+    check('…зажигание не включилось, запуск заблокирован', st()['switches']['ignition'] is False and st()['locked'])
+    shot('2-warning')
+    tap_sel(sw('valve'))
+    time.sleep(0.3); frames(3)
+    check('Клапан включился', st()['switches']['valve'] is True)
+    check('Анимация: положение рычага на экране дошло до конца', page.evaluate("document.querySelector('.sl-gn__sw[data-sw=valve]').classList.contains('is-on')"))
+    tap_sel(sw('ignition'))
+    check('Зажигание до питания: «сначала питание»', 'питание' in msg().lower(), msg())
+    check('…выполненный клапан НЕ сбросился', st()['switches']['valve'] is True and st()['switches']['ignition'] is False)
+    tap_sel(sw('valve'))
+    check('Повторное касание выполненного рычага: остаётся включённым', st()['switches']['valve'] is True)
+    tap_sel(sw('power')); time.sleep(0.3)
+    s = st()
+    check('Питание включилось, клапан остался, запуск ещё заблокирован', s['switches']['power'] and s['switches']['valve'] and s['locked'] and s['phase'] == 'prep', s)
+    tap_sel(sw('ignition')); time.sleep(0.3)
+    s = st()
+    check('Зажигание включилось → фаза ready, запуск РАЗБЛОКИРОВАН', all(s['switches'].values()) and s['phase'] == 'ready' and not s['locked'], s)
+    check('Кнопка без is-locked', not page.evaluate("document.querySelector('.sl-gn__start').classList.contains('is-locked')"))
+    shot('3-ready')
+
+    print('Запуск: слишком медленные касания (интервал 1,1 с)')
+    t0 = time.time()
+    for i in range(6):
+        tap_sel('.sl-gn__start', 0.02); time.sleep(1.0)
+    s = st()
+    check('Попытка идёт, фаза crank', s['phase'] == 'crank', s)
+    check('Обороты НЕ набрались (ниже рабочей зоны)', s['rpm'] < 700, s['rpm'])
+    check('Таймер уменьшается', s['timer'] < 16, s['timer'])
+    shot('4-slow')
+
+    print('Запуск: слишком быстрые касания (интервал ~110 мс)')
+    for i in range(8):
+        tap_sel('.sl-gn__start', 0.01); time.sleep(0.03)
+    s = st(); stt = page.inner_text('.sl-gn__status')
+    check('Двигатель чихает (unstable) — неустойчивая работа', s['unstable'] is True, s)
+    check('Статус «ЧИХАЕТ»', 'ЧИХАЕТ' in stt, stt)
+    check('Обороты не выросли до рабочей зоны', s['rpm'] < 1000, s['rpm'])
+    shot('5-fast')
+
+    print('Запуск: провал по времени (20 с)')
+    deadline = time.time() + 22
+    while time.time() < deadline and st()['phase'] == 'crank': time.sleep(0.25)
+    s = st()
+    check('По истечении 20 с фаза fail', s['phase'] == 'fail', s)
+    check('Сообщение «ЗАПУСК НЕ УДАЛСЯ»', 'НЕ УДАЛСЯ' in msg(), msg())
+    check('Повторяется только этап запуска: рычаги остались включёнными', all(s['switches'].values()) and not s['locked'], s)
+    time.sleep(0.5)
+    check('Стрелка упала (двигатель заглох)', st()['rpm'] < 100, st()['rpm'])
+    shot('6-fail')
+
+    print('Запуск: верный ритм ~0,45 с, реальные касания')
+    n = 0; start = time.time(); done = False
+    while time.time() - start < 19 and not done:
+        tap_sel('.sl-gn__start', 0.02)
+        n += 1
+        time.sleep(0.36)                     # + ~0,12 с на tap_sel + hold ≈ 0,5 с между касаниями
+        done = st()['phase'] == 'running'
+    s = st()
+    check('Двигатель запущен (фаза running, started)', s['phase'] == 'running' and s['started'] is True, s)
+    check('Обороты в рабочей зоне (холостые)', 1800 <= s['rpm'] <= 2800, s['rpm'])
+    check('Уложились в 20 секунд', 20 - s['timer'] < 20, s['timer'])
+    print('    (касаний: %d, осталось %.1f с)' % (n, s['timer']))
+    check('Сообщение «ДВИГАТЕЛЬ ЗАПУЩЕН»', 'ЗАПУЩЕН' in msg(), msg())
+    check('Кнопка запуска снова заблокирована, подпись «ЗАПУЩЕН»', st()['locked'] and 'ЗАПУЩЕН' in page.inner_text('.sl-gn__starttext'))
+    frames(10); shot('7-running')
+
+    print('Сохранение')
+    page.evaluate("SL.save.save('test')")
+    sec = page.evaluate("(SL.save.load() || {}).sections")
+    check('В сохранении есть секция generator', sec and 'generator' in sec, sec)
+    check('…рычаги и «запущен»', sec and sec['generator'] == {'valve': True, 'power': True, 'ignition': True, 'started': True}, sec and sec.get('generator'))
+    tap_sel('.sl-gn__exit'); time.sleep(0.2)
+    check('ВЫХОД закрывает пульт, игра продолжается', not st()['open'] and page.evaluate("SL.game.isRunning() && !SL.game.isPaused()"))
+    page.evaluate("SL.generator.open()"); frames(3)
+    s = st()
+    check('Повторное открытие: двигатель по-прежнему запущен, рычаги включены', s['started'] and all(s['switches'].values()) and s['phase'] == 'running', s)
+    page.evaluate("SL.generator.close()")
+
+    print('Загрузка сохранения после перезагрузки страницы')
+    page.reload(); page.wait_for_timeout(300)
+    check('apply() восстанавливает состояние до старта игры', page.evaluate("SL.save.apply()") is True)
+    page.evaluate("SL.game.start()"); frames(4)
+    s = st()
+    check('После CONTINUE: генератор запущен', s['started'] and all(s['switches'].values()), s)
+    page.evaluate("SL.game.stop()"); frames(3)
+    s = st()
+    check('Остановка игры: генератор сброшен (новая партия)', not s['started'] and not any(s['switches'].values()) and s['phase'] == 'prep', s)
+
+    print('Закрытие пульта посреди попытки; пауза игры')
+    page.evaluate("SL.save.clear()")
+    open_gen()
+    for id in ['valve', 'power', 'ignition']: tap_sel(sw(id)); time.sleep(0.2)
+    tap_sel('.sl-gn__start'); time.sleep(0.2)
+    check('Попытка началась', st()['phase'] == 'crank')
+    check('Игра на паузе, пока открыт пульт', page.evaluate("SL.game.isPaused()"))
+    tap_sel('.sl-gn__exit'); time.sleep(0.2)
+    s = st()
+    check('Закрыли посреди попытки: попытка отменена, фаза ready, рычаги остались', s['phase'] == 'ready' and all(s['switches'].values()) and s['rpm'] == 0, s)
+    check('Игра возобновилась', page.evaluate("!SL.game.isPaused()"))
+
+    print('Открытие через систему взаимодействия (кнопка на экране)')
+    page.evaluate("SL.player.setPosition(792, 212)"); frames(8)
+    lab = page.evaluate("(SL.interact.getTarget() || {}).label")
+    check('Рядом с генератором подсказка «Открыть пульт генератора»', lab and 'пульт' in lab.lower(), lab)
+    tap_sel('.sl-interact__btn'); time.sleep(0.4)
+    check('Касание кнопки взаимодействия открывает пульт', st()['open'] is True)
+    page.evaluate("SL.generator.close()")
+
+    print('Английский язык')
+    page.evaluate("SL.game.stop()"); frames(3)
+    page.evaluate("SL.settings.get().lang = 'en'")
+    open_gen()
+    en = page.evaluate("({ t: document.querySelector('.sl-gn__title').innerText, b: document.querySelector('.sl-gn__starttext').innerText, s: document.querySelector('.sl-gn__status').innerText })")
+    check('Тексты на английском (START ENGINE)', 'START ENGINE' in en['b'] and 'START CONSOLE' in en['t'], en)
+    tap_sel(sw('power'))
+    check('Предупреждение на английском', 'fuel valve' in msg().lower(), msg())
+    shot('8-en')
+    page.evaluate("SL.generator.close()")
+    page.evaluate("SL.settings.get().lang = 'ru'")
+
+    print('Ошибки консоли')
+    check('Ошибок JS нет', len(errs) == 0, errs[:5])
+
+    # Другие размеры экрана
+    for (w, h, nm) in [(800, 360, 'small'), (1280, 800, 'tablet')]:
+        page.set_viewport_size({'width': w, 'height': h}); page.wait_for_timeout(200)
+        page.evaluate("SL.game.stop()"); open_gen()
+        for id in ['valve', 'power', 'ignition']: page.evaluate("id => SL.generator.pressSwitch(id)", id)
+        page.evaluate("SL.generator.pressStart()"); page.wait_for_timeout(300); shot('9-' + nm)
+        ov = page.evaluate("(() => { const c = document.querySelector('.sl-gn__card').getBoundingClientRect(); const s = document.querySelector('.sl-gn__start').getBoundingClientRect(); return { cardBottom: c.bottom, startBottom: s.bottom, vh: innerHeight, startH: s.height }; })()")
+        check('%dx%d: кнопка запуска целиком на экране, высота ≥ 44' % (w, h), ov['startBottom'] <= ov['vh'] and ov['startH'] >= 44, ov)
+        page.evaluate("SL.generator.close()")
+    br.close()
+
+print('\nИтог: %d ✓, %d ✗' % (ok, bad))
+sys.exit(1 if bad else 0)
