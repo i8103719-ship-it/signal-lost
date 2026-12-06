@@ -453,3 +453,86 @@ button.sl-gn__start.is-deny { animation: sl-gn-deny .42s steps(7); }
   button.sl-gn__sw.is-flip canvas.sl-gn__swcv, .sl-gn.is-unstable .sl-gn__rpm .sl-gn__frame { animation: none; }
   .sl-gn__beat.is-on { animation: none; background: rgb(var(--gn-green)); }
 }
+
+/* =====================================================================
+   Часть 2/2: стабилизация оборотов, работа 120 секунд, бейдж оставшегося времени.
+   ===================================================================== */
+
+/* прогресс стабилизации под тахометром (виден только при стабилизации) */
+.sl-gn__prog { flex: none; display: none; height: clamp(8px, 2.2vmin, 12px); background: #050607; border: 2px solid #000; box-shadow: 0 0 0 1px rgb(var(--gn-red) / .6); }
+.sl-gn.is-stab .sl-gn__prog { display: block; }
+.sl-gn__pfill { display: block; height: 100%; width: 0; background: rgb(var(--gn-hot)); }
+.sl-gn__pfill.is-in { background: rgb(var(--gn-green)); box-shadow: 0 0 8px rgb(var(--gn-green) / .8); }
+
+/* подача топлива: две кнопки-«удержание» и шкала между ними; на это время рычаги и кнопка запуска скрыты */
+.sl-gn__feed { flex: 1; min-height: 0; display: none; gap: clamp(4px, 1.2vmin, 10px); align-items: stretch; }
+.sl-gn.is-stab .sl-gn__feed { display: flex; }
+.sl-gn.is-stab .sl-gn__sws, .sl-gn.is-stab .sl-gn__startwrap { display: none; }
+button.sl-gn__fbtn {
+  flex: 1 1 0;
+  min-width: 44px;
+  min-height: 44px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(2px, .8vmin, 6px);
+  font: 700 clamp(10px, 2.6vmin, 14px)/1.1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .1em;
+  text-indent: 0;
+  text-align: center;
+  color: rgb(255 214 208);
+  background: linear-gradient(180deg, rgb(32 36 41), rgb(16 18 21));
+  border: 2px solid #000;
+  border-left: 2px solid #000;
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .1), 0 0 12px rgb(var(--gn-red) / .3);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-gn__fbtn:hover, button.sl-gn__fbtn:focus-visible, button.sl-gn__fbtn:active { padding: 2px 4px; color: #fff; border-left-color: #000; outline: 0; }
+button.sl-gn__fbtn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000, inset 0 0 12px rgb(0 0 0 / .8); background: linear-gradient(180deg, rgb(110 14 22), rgb(60 8 13)); }
+.sl-gn__fbtn-a { font-size: 2.2em; line-height: 1; color: rgb(var(--gn-hot)); }
+.sl-gn__fmeter { flex: none; width: clamp(12px, 3vmin, 20px); display: flex; align-items: flex-end; background: #050607; border: 2px solid #000; box-shadow: 0 0 0 1px rgb(var(--gn-red) / .6); }
+.sl-gn__ffill { display: block; width: 100%; height: 50%; background: #e0a030; box-shadow: 0 0 8px rgb(224 160 48 / .6); }
+
+/* ЖК-табло: последние 10 секунд работы мигают */
+.sl-gn__timer { min-width: clamp(76px, 18vmin, 128px); }
+.sl-gn__tval.is-low { animation: sl-gn-bulb 1s steps(2) infinite; }
+
+/* бейдж оставшегося времени в игре: под рюкзаком в левом верхнем углу, касания не принимает */
+.sl-gn-hud {
+  position: fixed;
+  left: calc(env(safe-area-inset-left, 0px) + clamp(10px, 2.4vmin, 22px));
+  top: calc(env(safe-area-inset-top, 0px) + clamp(10px, 2.6vmin, 24px) + clamp(26px, 6vmin, 40px) + 10px);
+  z-index: 6;
+  box-sizing: border-box;
+  display: none;
+  align-items: center;
+  gap: .6em;
+  padding: .3em .7em;
+  font: 700 clamp(11px, 2.6vmin, 15px)/1.2 "Courier New", ui-monospace, monospace;
+  letter-spacing: .12em;
+  color: rgb(61 220 106);
+  background: rgb(4 4 5 / .78);
+  border: 2px solid rgb(61 220 106 / .8);
+  box-shadow: 2px 2px 0 #000;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.sl-gn-hud.is-on { display: flex; }
+.sl-gn-hud__lamp { width: .7em; height: .7em; background: rgb(61 220 106); box-shadow: 0 0 6px rgb(61 220 106 / .9), 0 0 0 2px #000; }
+.sl-gn-hud__v { font-variant-numeric: tabular-nums; }
+.sl-gn-hud.is-low { color: rgb(255 59 48); border-color: rgb(255 59 48 / .85); animation: sl-gn-bulb 1s steps(2) infinite; }
+.sl-gn-hud.is-low .sl-gn-hud__lamp { background: rgb(255 59 48); box-shadow: 0 0 6px rgb(255 59 48 / .9), 0 0 0 2px #000; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-gn__tval.is-low, .sl-gn-hud.is-low { animation: none; }
+                       }
