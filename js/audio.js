@@ -84,6 +84,90 @@
         q.connect(h); h.connect(master); q.start(hit); q.stop(hit + p[2] + 0.01);
       });
       if (on) [0.14, 0.23, 0.37].forEach(dt => burst(hit + dt, 0.025, 2400, 4, 0.12));   // лампы «схватываются»
+    },
+    // Генератор (часть 1/2). Все звуки синтезируются, внешних файлов нет.
+    // Тумблер пульта: сухой щелчок реле и глухой удар рычага об упор (включение звонче, выключение глуше)
+    toggle(on) {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime, f = on ? 1 : 0.8;
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(190 * f, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.09);
+      g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.11);
+      const len = Math.floor(ctx.sampleRate * 0.035), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+      n.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = on ? 3000 : 2200; bp.Q.value = 2.5;
+      ng.gain.setValueAtTime(0.4, t + 0.04); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.075);
+      n.connect(bp); bp.connect(ng); ng.connect(master); n.start(t + 0.04);
+    },
+    // Отказ (неверный порядок, кнопка заблокирована): короткий низкий зуммер
+    deny() {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime;
+      [0, 0.11].forEach(dt => {
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'square'; o.frequency.value = 118;
+        g.gain.setValueAtTime(0.16, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.085);
+        const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700;
+        o.connect(lp); lp.connect(g); g.connect(master); o.start(t + dt); o.stop(t + dt + 0.09);
+      });
+    },
+    // Толчок стартёра: вой электромотора и «прокрутка» коленвала; p = 0…1 — чем выше обороты, тем выше тон и громче
+    starter(p) {
+      if (!ctx || !level()) return;
+      p = Math.max(0, Math.min(1, +p || 0));
+      const t = ctx.currentTime, f0 = 85 + p * 90, f1 = f0 + 55 + p * 70;
+      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f1, t + 0.16);
+      lp.type = 'lowpass'; lp.frequency.value = 520 + p * 500;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.3, t + 0.02); g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t + 0.2);
+      [0.02, 0.085, 0.15].forEach(dt => {                                          // цилиндры «хватают» и сразу срываются
+        const k = ctx.createOscillator(), h = ctx.createGain();
+        k.type = 'triangle'; k.frequency.setValueAtTime(70 + p * 25, t + dt); k.frequency.exponentialRampToValueAtTime(34, t + dt + 0.05);
+        h.gain.setValueAtTime(0.2 + p * 0.1, t + dt); h.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.055);
+        k.connect(h); h.connect(master); k.start(t + dt); k.stop(t + dt + 0.06);
+      });
+    },
+    // Двигатель чихает (слишком быстрые касания): неровные хлопки и сип
+    sputter() {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime;
+      [0, 0.09, 0.17, 0.32].forEach((dt, i) => {
+        const len = Math.floor(ctx.sampleRate * 0.06), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+        for (let j = 0; j < len; j++) d[j] = (Math.random() * 2 - 1) * (1 - j / len);
+        const n = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+        n.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 500 + i * 120;
+        g.gain.setValueAtTime(0.5 - i * 0.08, t + dt); g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.06);
+        n.connect(lp); lp.connect(g); g.connect(master); n.start(t + dt);
+      });
+    },
+    // Двигатель схватился и вышел на рабочие обороты: нарастающий гул, затем ровное тарахтение холостых
+    engineStart() {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime;
+      const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.exponentialRampToValueAtTime(74, t + 0.55); o.frequency.exponentialRampToValueAtTime(62, t + 1.2);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(260, t); lp.frequency.linearRampToValueAtTime(520, t + 0.6);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.42, t + 0.35); g.gain.exponentialRampToValueAtTime(0.001, t + 1.5);
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t + 1.55);
+      for (let i = 0; i < 9; i++) {                                                // тарахтение: короткие глухие удары
+        const at = t + 0.3 + i * 0.12, k = ctx.createOscillator(), h = ctx.createGain();
+        k.type = 'triangle'; k.frequency.setValueAtTime(78, at); k.frequency.exponentialRampToValueAtTime(36, at + 0.07);
+        h.gain.setValueAtTime(0.3 * (1 - i / 11), at); h.gain.exponentialRampToValueAtTime(0.001, at + 0.08);
+        k.connect(h); h.connect(master); k.start(at); k.stop(at + 0.09);
+      }
+    },
+    // Запуск не удался: двигатель кашляет и глохнет, тон падает
+    stall() {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(90, t); o.frequency.exponentialRampToValueAtTime(24, t + 0.7);
+      lp.type = 'lowpass'; lp.frequency.value = 340;
+      g.gain.setValueAtTime(0.32, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.75);
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t + 0.78);
+      setTimeout(() => this.slip(), 650);
     }
   };
   window.addEventListener('pointerdown', () => S.audio.start(), { once: true });
