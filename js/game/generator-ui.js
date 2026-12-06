@@ -1,5 +1,6 @@
 // js/game/generator-ui.js
-// SIGNAL LOST — пульт запуска генератора: интерфейс и механика, часть 1/2 (подготовка и ручной запуск двигателя).
+// SIGNAL LOST — пульт запуска генератора: интерфейс и механика, часть 1/2 (подготовка и ручной запуск двигателя)
+// и часть 2/2 (стабилизация оборотов, 120 секунд работы, автоотключение, сохранение времени запуска).
 //
 // Механика (этап «Генератор 1/2»):
 //   1. Подготовка. Три действия СТРОГО по порядку: (1) открыть топливный клапан, (2) включить питание, (3) повернуть
@@ -20,6 +21,19 @@
 //      подключается к станции — это здесь НЕ реализовано, свет и рубильник не затрагиваются.
 //   Состояние (рычаги, «двигатель запущен») сохраняется в SL.save, секция 'generator'; при новой игре / остановке игры сбрасывается.
 //
+// Часть 2/2 (добавлено поверх части 1, ничего не заменено):
+//   4. Стабилизация. После успешного ручного запуска (фаза 'stabilize') обороты «плавают»: на них действует медленный дрейф и
+//      качка. Игрок удерживает кнопки ПОДАЧА ТОПЛИВА ▲ / ▼ и должен держать стрелку в зелёной зоне 3 секунды ПОДРЯД. Вышла стрелка
+//      из зоны — прогресс сбрасывается (повторяется только этот этап, рычаги и ручной запуск не трогаются). Успех — надпись
+//      GENERATOR ONLINE, фаза 'running'. Закрыли пульт или свернули приложение посреди стабилизации — прогресс обнуляется.
+//   5. Работа. Генератор работает ровно 120 секунд (RUN_SECONDS). Время запуска хранится как метка Date.now() (onlineAt), остаток
+//      считается по текущему времени — поэтому переходы между комнатами, пауза и перезагрузка страницы таймер не сбрасывают.
+//      Оставшееся время видно в пульте (ЖК-табло) и на экране игры (бейдж под рюкзаком). По истечении генератор сам выключается:
+//      звук двигателя прекращается, рычаги сбрасываются, рубильник (SL.powerSwitch) переводится в ВЫКЛ, свет гаснет. Чтобы запустить
+//      снова, нужно пройти всю процедуру заново. Если время вышло, пока игра была закрыта, это обрабатывается при загрузке.
+//      Терминал распределения электричества — отдельная будущая механика; здесь он НЕ реализован.
+//   Сохранение: секция 'generator' теперь { valve, power, ignition, started, onlineAt }; старые сохранения читаются (started без onlineAt → этап стабилизации).
+//
 // Что на экране: индикатор топлива, тахометр со стрелкой и цветными зонами (серая — холод, жёлтая — разгон, зелёная — рабочая,
 // красная — перегрузка), три рычага, кнопка запуска (заблокирована — серая с замком), метроном-подсказка ритма у кнопки,
 // сообщения-предупреждения поверх тахометра, ЖК-таймер 00:20, кнопка ВЫХОД (≥ 44 px). Только касания, RU / EN.
@@ -34,7 +48,10 @@
 //   SL.generator.isOpen()
 //   SL.generator.pressSwitch(id)    — новое: действие игрока над рычагом 'valve' | 'power' | 'ignition' с проверкой порядка. true — принято
 //   SL.generator.pressStart()       — новое: касание кнопки запуска (начать попытку / толчок стартёра). true — принято
-//   SL.generator.phase()            — новое: 'prep' | 'ready' | 'crank' | 'fail' | 'running'
+//   SL.generator.phase()            — новое: 'prep' | 'ready' | 'crank' | 'fail' | 'stabilize' | 'running'
+//   SL.generator.isOnline()         — часть 2/2: генератор работает и подаёт питание (идёт 120-секундный отсчёт)
+//   SL.generator.remaining()        — часть 2/2: оставшееся время работы, секунды (0, если не работает)
+//   SL.generator.setFeedInput(dir, on) — часть 2/2: подача топлива при стабилизации: dir 'up' | 'down' (удержание)
 //   SL.generator.isStarted()        — новое: двигатель запущен (часть 1 пройдена)
 //   SL.generator.setFuel(v)         — уровень топлива, 0…1 (только вид)
 //   SL.generator.setRpm(v)          — обороты, 0…layout().rpmMax (только вид)
@@ -44,7 +61,7 @@
 //   SL.generator.layout()           — { rpmMax, redline, workZone: [lo, hi], trialSeconds, switches, order, rhythm: { fastMs, goodMaxMs, slowMs } }
 //   SL.generator.state()            — { open, fuel, rpm, timer, switches, startPressed, phase, started, locked, unstable, rhythm, step }
 //   SL.generator.sync() / render()  — вызывает SL.game / обновляет тексты
-// События window: 'sl:generator' ({ open }), 'sl:generator-control' ({ control, value }) — 'valve' | 'power' | 'ignition' (boolean)
+// События window: 'sl:generator-online' (генератор вышел в сеть), 'sl:generator-off' ({ reason: 'timeout' }), 'sl:generator' ({ open }), 'sl:generator-control' ({ control, value }) — 'valve' | 'power' | 'ignition' (boolean)
 //   или 'start' (нажата / отпущена), новые: 'sl:generator-phase' ({ phase }) и 'sl:generator-started' (двигатель запущен).
 // Стили — generator.css. Обычный скрипт, без ES-модулей. Тексты RU / EN — из настроек.
 
@@ -70,7 +87,15 @@
       wAbort: 'Запуск прерван.',
       readyTitle: 'ПОДГОТОВКА ЗАВЕРШЕНА', readySub: 'Запуск двигателя разблокирован.',
       okTitle: 'ДВИГАТЕЛЬ ЗАПУЩЕН', okSub: 'Обороты в рабочей зоне.',
-      failTitle: 'ЗАПУСК НЕ УДАЛСЯ', failSub: 'Обороты не вышли в рабочую зону. Жмите ЗАПУСК ДВИГАТЕЛЯ снова.'
+      failTitle: 'ЗАПУСК НЕ УДАЛСЯ', failSub: 'Обороты не вышли в рабочую зону. Жмите ЗАПУСК ДВИГАТЕЛЯ снова.',
+      sStab: 'СТАБИЛИЗАЦИЯ', sOnline: 'GENERATOR ONLINE', stabLabel: 'СТАБИЛЬНОСТЬ', runLabel: 'ОСТАЛОСЬ', feedLabel: 'ПОДАЧА ТОПЛИВА',
+      feedUp: 'БОЛЬШЕ', feedDn: 'МЕНЬШЕ', feedUpLabel: 'Увеличить подачу топлива', feedDnLabel: 'Уменьшить подачу топлива',
+      rStabIn: 'В ЗОНЕ', rStabOut: 'ВНЕ ЗОНЫ',
+      stabSub: 'Держите стрелку в зелёной зоне 3 секунды подряд. Регулируйте подачу топлива.',
+      wOut: 'Обороты вышли из зоны. Прогресс сброшен.', wStab: 'Сначала стабилизируйте обороты.',
+      onlineTitle: 'GENERATOR ONLINE', onlineSub: 'Питание подаётся на станцию.',
+      offTitle: 'ГЕНЕРАТОР ОСТАНОВЛЕН', offSub: 'Питание отключено. Для запуска пройдите процедуру заново.',
+      hudName: 'ГЕНЕРАТОР', toastOff: 'Генератор остановился. Электропитание отключено.'
     },
     en: {
       title: 'GENERATOR · START CONSOLE', exit: 'EXIT', exitLabel: 'Close the generator console',
@@ -85,7 +110,15 @@
       wAbort: 'Start attempt aborted.',
       readyTitle: 'PREPARATION COMPLETE', readySub: 'Engine start unlocked.',
       okTitle: 'ENGINE RUNNING', okSub: 'Engine speed is in the working zone.',
-      failTitle: 'START FAILED', failSub: 'Engine speed did not reach the working zone. Press START ENGINE again.'
+      failTitle: 'START FAILED', failSub: 'Engine speed did not reach the working zone. Press START ENGINE again.',
+      sStab: 'STABILIZING', sOnline: 'GENERATOR ONLINE', stabLabel: 'STABILITY', runLabel: 'TIME LEFT', feedLabel: 'FUEL FEED',
+      feedUp: 'MORE', feedDn: 'LESS', feedUpLabel: 'Increase the fuel feed', feedDnLabel: 'Decrease the fuel feed',
+      rStabIn: 'IN ZONE', rStabOut: 'OUT OF ZONE',
+      stabSub: 'Keep the needle in the green zone for 3 seconds in a row. Adjust the fuel feed.',
+      wOut: 'Engine speed left the zone. Progress reset.', wStab: 'Stabilize the engine speed first.',
+      onlineTitle: 'GENERATOR ONLINE', onlineSub: 'Power is being supplied to the station.',
+      offTitle: 'GENERATOR STOPPED', offSub: 'Power is off. Go through the start procedure again.',
+      hudName: 'GENERATOR', toastOff: 'The generator has stopped. Electrical power is off.'
     }
   };
 
@@ -111,6 +144,13 @@
   var FUEL_DEFAULT = 0.4;                   // вид по умолчанию (значение временное, его задаст механика части 2)
   var LOW_FUEL = 0.25;                      // ниже — горит красная лампа «МАЛО»
   var SEGMENTS = 12;
+  // Часть 2/2: стабилизация и работа
+  var STAB_SECONDS = 3;                     // сколько секунд подряд стрелка должна быть в зелёной зоне
+  var RUN_SECONDS = 120;                    // ровно столько генератор работает после успешной стабилизации
+  var FEED_RATE = 0.8;                      // скорость изменения подачи топлива при удержании кнопки, доля шкалы в секунду
+  var FEED_LO = 1100, FEED_HI = 3500;       // обороты, к которым стремится двигатель при подаче 0 и 1 (0,5 → 2300 — середина зелёной зоны)
+  var RPM_LAG = 0.3;                        // инерция двигателя, с
+  var TICK_MS = 200;                        // фоновая проверка таймера (работает и при паузе, и при закрытом пульте)
 
   var F_W = 40, F_H = 108;                  // шкала топлива, «пиксели арта»
   var T_W = 112, T_H = 108;                 // тахометр
@@ -126,6 +166,10 @@
   var rpmShown = 0, rpmDrawn = -1;          // обороты на стрелке (с дрожью) и последние нарисованные
   var tapAge = 0, lastTap = 0, instab = 0, unstable = false, rhythm = 'idle';
   var raf = 0, lastT = 0, msgTimer = 0, lastMsg = null, saveRegistered = false;
+  var onlineAt = 0;                         // Date.now() момента выхода в сеть; 0 — генератор не работает (сохраняется)
+  var stab = 0, stabT = 0, feed = 0.5, zoneIn = false, noise = [0, 0, 0, 0], feedIn = { up: false, down: false };
+  var pendingCut = false;                   // время вышло, пока игра была закрыта: при первом тике отключить питание
+  var hud = null, hudVal = null, hudName = null, tickTimer = 0;
 
 
   function lang() { try { return S.settings && S.settings.get().lang === 'en' ? 'en' : 'ru'; } catch (e) { return 'ru'; } }
@@ -328,6 +372,26 @@
   // ---------------------------------------------------------------------
   // Интерфейс
   // ---------------------------------------------------------------------
+  // Кнопка «удерживать»: пока хотя бы один палец на кнопке, подача меняется (см. setFeedInput).
+  function holdButton(btn, dir) {
+    var ids = {};
+    function count() { var n = 0, k; for (k in ids) if (ids[k]) n++; return n; }
+    btn.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      ids[e.pointerId] = true;
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* не критично: сработает pointerleave */ }
+      api.setFeedInput(dir, true);
+    });
+    function up(e) {
+      if (!ids[e.pointerId]) return;
+      delete ids[e.pointerId];
+      if (!count()) api.setFeedInput(dir, false);
+    }
+    btn.addEventListener('pointerup', up); btn.addEventListener('pointercancel', up);
+    btn.addEventListener('lostpointercapture', up); btn.addEventListener('pointerleave', up);
+    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
   function build() {
     if (ui) return true;
     if (!document.body) return false;
@@ -392,7 +456,9 @@
     var rpmVal = el('span', 'sl-gn__read');
     var rpmUnit = el('span', 'sl-gn__unit');
     rpmRow.appendChild(rpmVal); rpmRow.appendChild(rpmUnit);
-    rpmBox.appendChild(rpmTop); rpmBox.appendChild(rpmFrame); rpmBox.appendChild(rpmRow);
+    var prog = el('div', 'sl-gn__prog'); prog.setAttribute('aria-hidden', 'true');          // часть 2/2: прогресс стабилизации
+    var progFill = el('i', 'sl-gn__pfill'); prog.appendChild(progFill);
+    rpmBox.appendChild(rpmTop); rpmBox.appendChild(rpmFrame); rpmBox.appendChild(rpmRow); rpmBox.appendChild(prog);
 
     var ctrlBox = el('section', 'sl-gn__panel sl-gn__ctrl');
     var ctrlTop = el('div', 'sl-gn__ptop');
@@ -418,7 +484,17 @@
     var beat = el('i', 'sl-gn__beat'); beat.setAttribute('aria-hidden', 'true');   // метроном: подсказка верного ритма во время запуска
     startBtn.appendChild(startCv); startBtn.appendChild(startText);
     startWrap.appendChild(startBtn); startWrap.appendChild(beat);
-    ctrlBox.appendChild(ctrlTop); ctrlBox.appendChild(sws); ctrlBox.appendChild(startWrap);
+    // Часть 2/2: подача топлива (видна только при стабилизации; рычаги и кнопка запуска на это время скрыты)
+    var feedBox = el('div', 'sl-gn__feed');
+    var feedUpBtn = el('button', 'sl-gn__fbtn is-up'); feedUpBtn.type = 'button';
+    var feedUpTxt = el('span', 'sl-gn__fbtn-t'); feedUpBtn.appendChild(el('span', 'sl-gn__fbtn-a', '▲')); feedUpBtn.appendChild(feedUpTxt);
+    var feedDnBtn = el('button', 'sl-gn__fbtn is-dn'); feedDnBtn.type = 'button';
+    var feedDnTxt = el('span', 'sl-gn__fbtn-t'); feedDnBtn.appendChild(el('span', 'sl-gn__fbtn-a', '▼')); feedDnBtn.appendChild(feedDnTxt);
+    var feedMeter = el('div', 'sl-gn__fmeter'); feedMeter.setAttribute('aria-hidden', 'true');
+    var feedFill = el('i', 'sl-gn__ffill'); feedMeter.appendChild(feedFill);
+    feedBox.appendChild(feedUpBtn); feedBox.appendChild(feedMeter); feedBox.appendChild(feedDnBtn);
+    holdButton(feedUpBtn, 'up'); holdButton(feedDnBtn, 'down');
+    ctrlBox.appendChild(ctrlTop); ctrlBox.appendChild(sws); ctrlBox.appendChild(startWrap); ctrlBox.appendChild(feedBox);
 
     // Кнопка запуска: каждое касание (pointerdown) — толчок стартёра; пока палец держит — вид «нажата».
     // Касаться можно двумя пальцами по очереди: вид «нажата» снимается, когда отпущены все пальцы.
@@ -457,7 +533,7 @@
       root: root, title: title, status: status, statusLamp: statusLamp, exitBtn: exitBtn, exitText: exitText, timerLabel: timerLabel, timerVal: timerVal,
       fuelLabel: fuelLabel, fuelLamp: fuelLamp, fuelCv: fuelCv, fuelVal: fuelVal, fuelLow: fuelLow,
       rpmLabel: rpmLabel, rpmCv: rpmCv, rpmVal: rpmVal, rpmUnit: rpmUnit, msg: msg, msgTitle: msgTitle, msgSub: msgSub,
-      ctrlLabel: ctrlLabel, sw: swEls, startBtn: startBtn, startCv: startCv, startText: startText, beat: beat
+      ctrlLabel: ctrlLabel, feedUpBtn: feedUpBtn, feedDnBtn: feedDnBtn, feedUpTxt: feedUpTxt, feedDnTxt: feedDnTxt, feedFill: feedFill, progFill: progFill, sw: swEls, startBtn: startBtn, startCv: startCv, startText: startText, beat: beat
     };
     return true;
   }
@@ -472,7 +548,8 @@
   function allDone() { return stepsDone() === ORDER.length; }
   function nextStep() { for (var i = 0; i < ORDER.length; i++) if (!sw[ORDER[i]]) return ORDER[i]; return null; }
   function isPreview() { return !!(current && current.preview); }
-  function startLocked() { return phase === 'prep' || phase === 'running'; }
+  function startLocked() { return phase === 'prep' || phase === 'stabilize' || phase === 'running'; }
+  function remaining() { return onlineAt ? clamp(RUN_SECONDS - (Date.now() - onlineAt) / 1000, 0, RUN_SECONDS) : 0; }
 
   // ---- Отрисовка ----
   function paintFuel() {
@@ -493,7 +570,19 @@
     setText(ui.rpmVal, v);
     if (force) ui.rpmCv.setAttribute('aria-label', T().rpm + ': ' + v + ' ' + T().rpmUnit);
   }
-  function paintTimer() { if (ui) setText(ui.timerVal, fmtTime(timerSec)); }
+  function paintTimer() {
+    if (!ui) return;
+    var t = T(), lbl, val, left = 0;
+    if (phase === 'running') { left = remaining(); lbl = t.runLabel; val = fmtTime(left); }
+    else if (phase === 'stabilize') { lbl = t.stabLabel; val = stab.toFixed(1) + ' / ' + STAB_SECONDS.toFixed(1); }
+    else { lbl = t.trial; val = fmtTime(timerSec); }
+    setText(ui.timerLabel, lbl);
+    setText(ui.timerVal, val);
+    ui.timerVal.classList.toggle('is-low', phase === 'running' && left <= 10);
+    ui.progFill.style.width = Math.round(clamp(stab / STAB_SECONDS, 0, 1) * 100) + '%';
+    ui.progFill.classList.toggle('is-in', zoneIn);
+  }
+  function paintFeed() { if (ui) ui.feedFill.style.height = Math.round(clamp(feed, 0, 1) * 100) + '%'; }
   function paintSwitch(id) {
     if (!ui) return;
     var t = T(), e = ui.sw[id], on = sw[id];
@@ -522,8 +611,11 @@
     else if (phase === 'ready') s = t.sReady;
     else if (phase === 'crank') s = t.sCrank + ' · ' + t[unstable ? 'rUnstable' : (lastTap !== null && tapAge * 1000 > SLOW_MS ? 'rSlow' : RK[rhythm])];
     else if (phase === 'fail') s = t.sFail;
-    else s = t.sRun;
+    else if (phase === 'stabilize') s = t.sStab + ' · ' + (zoneIn ? t.rStabIn : t.rStabOut);
+    else s = t.sOnline;
     setText(ui.status, s);
+    setText(ui.ctrlLabel, phase === 'stabilize' ? t.feedLabel : t.ctrl);
+    ui.root.classList.toggle('is-stab', phase === 'stabilize');
     ui.statusLamp.classList.toggle('is-ok', phase === 'running');
     ui.statusLamp.classList.toggle('is-ready', phase === 'ready');
     ui.root.classList.toggle('is-crank', phase === 'crank');
@@ -549,7 +641,7 @@
   }
 
   function paintAll() {
-    paintFuel(); paintRpm(true); paintTimer(); paintStart(); paintStatus();
+    paintFuel(); paintRpm(true); paintTimer(); paintFeed(); paintStart(); paintStatus();
     SWITCHES.forEach(paintSwitch);
   }
 
@@ -564,6 +656,8 @@
     setText(ui.rpmLabel, t.rpm);
     setText(ui.rpmUnit, t.rpmUnit);
     setText(ui.ctrlLabel, t.ctrl);
+    setText(ui.feedUpTxt, t.feedUp); setText(ui.feedDnTxt, t.feedDn);
+    ui.feedUpBtn.setAttribute('aria-label', t.feedUpLabel); ui.feedDnBtn.setAttribute('aria-label', t.feedDnLabel);
     ui.startBtn.setAttribute('aria-label', t.startLabel);
     SWITCHES.forEach(function (id) { setText(ui.sw[id].name, t[id]); });
     renderMsg();
@@ -594,17 +688,25 @@
   }
 
   // Сохранение: рычаги и «двигатель запущен» (SL.save, секция 'generator').
-  function getState() { return { valve: sw.valve, power: sw.power, ignition: sw.ignition, started: hasStarted }; }
+  function getState() { return { valve: sw.valve, power: sw.power, ignition: sw.ignition, started: hasStarted, onlineAt: onlineAt }; }
   function setState(d) {
     var o = d && typeof d === 'object' ? d : {};
     sw.valve = o.valve === true;
     sw.power = sw.valve && o.power === true;                 // защита от «невозможных» сохранений: порядок обязателен
     sw.ignition = sw.power && o.ignition === true;
     hasStarted = sw.ignition && o.started === true;
+    // Время запуска: остаток считается по текущему времени, поэтому перезагрузка страницы таймер не обнуляет.
+    var at = hasStarted && typeof o.onlineAt === 'number' && isFinite(o.onlineAt) && o.onlineAt > 0 ? o.onlineAt : 0;
+    if (at && at > Date.now() + 5000) at = Date.now();                        // часы переведены назад: не даём больше 120 с
+    if (at && (Date.now() - at) / 1000 >= RUN_SECONDS) {                      // 120 секунд истекли, пока игра была закрыта
+      at = 0; hasStarted = false; sw.valve = sw.power = sw.ignition = false;
+      pendingCut = true;                                                      // питание отключится при первом тике (когда игра запущена)
+    }
+    onlineAt = at;
     ORDER.forEach(function (id) { swPos[id] = sw[id] ? 1 : 0; });
     rpm = hasStarted ? IDLE_RPM : 0; rpmShown = rpm; rpmDrawn = -1; timerSec = TRIAL_SECONDS;
-    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle';
-    phase = hasStarted ? 'running' : (allDone() ? 'ready' : 'prep');
+    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle'; resetStab();
+    phase = onlineAt ? 'running' : (hasStarted ? 'stabilize' : (allDone() ? 'ready' : 'prep'));
     if (ui) paintAll();
   }
   function tryRegisterSave() {
@@ -618,9 +720,9 @@
     var was = phase;
     sw.valve = sw.power = sw.ignition = false;
     swPos.valve = swPos.power = swPos.ignition = 0;
-    hasStarted = false; phase = 'prep'; startDown = false; fuel = FUEL_DEFAULT;
+    hasStarted = false; phase = 'prep'; startDown = false; fuel = FUEL_DEFAULT; onlineAt = 0; pendingCut = false;
     rpm = 0; rpmShown = 0; rpmDrawn = -1; timerSec = TRIAL_SECONDS;
-    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle';
+    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle'; resetStab();
     hideMsg();
     if (was !== 'prep') emitPhase();
     if (ui) paintAll();
@@ -628,10 +730,16 @@
   // Сброс попытки запуска (рычаги и «запущен» не трогаем).
   function resetAttempt() {
     rpm = hasStarted ? IDLE_RPM : 0; rpmShown = rpm; rpmDrawn = -1; timerSec = TRIAL_SECONDS;
-    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle';
+    instab = 0; unstable = false; tapAge = 0; lastTap = null; rhythm = 'idle'; resetStab();
     hideMsg();
   }
+  // Сброс этапа стабилизации: прогресс 0, подача посередине, новые случайные «качки».
+  function resetStab() {
+    stab = 0; stabT = 0; feed = 0.5; zoneIn = false; feedIn.up = feedIn.down = false;
+    noise = [Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28, Math.random() * 6.28];
+  }
   // Попытку прервали (закрыли пульт, свернули приложение) или она провалилась и пульт закрыт: возвращаемся к «готов к запуску».
+  // Стабилизация и работа фазу не меняют: двигатель уже запущен, этап стабилизации просто начнётся заново.
   function abortAttempt() {
     if (phase === 'crank' || phase === 'fail') phase = allDone() ? 'ready' : 'prep';
     resetAttempt();
@@ -681,8 +789,9 @@
     if (phase !== 'crank') return;
     var cb = current && !current.preview ? current.onStarted : null;
     hasStarted = true; unstable = false; instab = 0;
-    setPhase('running');
-    showMsg('ok', 'okTitle', 'okSub');
+    resetStab();                                                                            // часть 2/2: дальше — стабилизация оборотов
+    setPhase('stabilize');
+    showMsg('ok', 'okTitle', 'stabSub', 4500);
     snd('engineStart');
     saveNow('generator');
     try { window.dispatchEvent(new CustomEvent('sl:generator-started')); } catch (e) { /* необязательно */ }
@@ -697,6 +806,105 @@
     snd('stall');
   }
 
+  // ---- Часть 2/2: стабилизация оборотов ----
+  function stepStab(dt) {
+    stabT += dt;
+    var dir = (feedIn.up ? 1 : 0) - (feedIn.down ? 1 : 0);
+    if (dir) { feed = clamp(feed + dir * FEED_RATE * dt, 0, 1); paintFeed(); }
+    // Возмущения: медленный дрейф и три качки разной частоты; в первые 0,8 с нарастают плавно.
+    var k = Math.min(1, stabT / 0.8);
+    var dist = k * (700 * Math.sin(stabT * 0.37 + noise[0]) + 300 * Math.sin(stabT * 1.46 + noise[1]) +
+                    200 * Math.sin(stabT * 2.33 + noise[2]) + 100 * Math.sin(stabT * 4.8 + noise[3]));   // суммарно не больше ±1300 при запасе хода подачи ±1200
+    var target = FEED_LO + feed * (FEED_HI - FEED_LO) + dist;
+    rpm = clamp(rpm + (target - rpm) * (1 - Math.exp(-dt / RPM_LAG)), 0, RPM_MAX);
+    rpmShown = clamp(rpm + (Math.random() - 0.5) * 28, 0, RPM_MAX);                         // дрожь стрелки (зона проверяется по rpm без дрожи)
+    var inZ = rpm >= WORK_LO && rpm <= WORK_HI;
+    if (inZ) {
+      stab = Math.min(STAB_SECONDS, stab + dt);
+      if (stab >= STAB_SECONDS) { zoneIn = true; goOnline(); return; }
+    } else if (stab > 0) {                                                                  // вышла из зоны: прогресс сбрасывается
+      stab = 0;
+      showMsg('warn', 'wOut', null, 1600);
+      snd('deny');
+    }
+    zoneIn = inZ;
+  }
+
+  // ---- Часть 2/2: работа 120 секунд, автоотключение ----
+  function goOnline() {
+    if (phase !== 'stabilize') return;
+    onlineAt = Date.now();
+    stab = STAB_SECONDS; zoneIn = true; feedIn.up = feedIn.down = false;
+    setPhase('running');
+    showMsg('ok', 'onlineTitle', 'onlineSub', 5000);
+    snd('engine', true);
+    saveNow('generator');
+    try { window.dispatchEvent(new CustomEvent('sl:generator-online')); } catch (e) { /* необязательно */ }
+    paintHud();
+  }
+
+  // Электропитание станции: пока единственный потребитель — рубильник Центрального поста (SL.powerSwitch).
+  function cutPower() {
+    var PS = S.powerSwitch;
+    if (PS && typeof PS.isOn === 'function' && PS.isOn() && typeof PS.set === 'function') PS.set(false);
+    snd('powerDown');
+  }
+  function toast(key) {
+    try { if (S.interact && typeof S.interact.say === 'function') S.interact.say({ ru: TXT.ru[key], en: TXT.en[key] }, 4200); } catch (e) { /* сообщение необязательно */ }
+  }
+
+  // Время вышло: генератор выключается, звук прекращается, питание отключается, процедура начинается заново.
+  function shutdown() {
+    if (!onlineAt) return;
+    onlineAt = 0; hasStarted = false; startDown = false;
+    sw.valve = sw.power = sw.ignition = false;
+    if (!isOpen) swPos.valve = swPos.power = swPos.ignition = 0;                            // при открытом пульте рычаги вернутся с анимацией
+    resetStab(); instab = 0; unstable = false; lastTap = null; rhythm = 'idle'; timerSec = TRIAL_SECONDS;
+    snd('engine', false);
+    cutPower();
+    phase = 'prep';
+    emitPhase();
+    if (isOpen) showMsg('fail', 'offTitle', 'offSub', 6000);
+    else { rpm = 0; rpmShown = 0; rpmDrawn = -1; toast('toastOff'); }
+    saveNow('generator');
+    try { window.dispatchEvent(new CustomEvent('sl:generator-off', { detail: { reason: 'timeout' } })); } catch (e) { /* необязательно */ }
+    if (ui) paintAll();
+    paintHud();
+  }
+
+  // Бейдж с оставшимся временем на экране игры (под рюкзаком); пока открыт пульт, время видно на его табло.
+  function paintHud() {
+    var show = !!onlineAt && running() && !isOpen;
+    if (!hud) {
+      if (!show || !document.body) return;
+      hud = el('div', 'sl-gn-hud'); hud.setAttribute('aria-hidden', 'true');
+      hud.appendChild(el('i', 'sl-gn-hud__lamp'));
+      hudName = el('span', 'sl-gn-hud__n'); hudVal = el('span', 'sl-gn-hud__v');
+      hud.appendChild(hudName); hud.appendChild(hudVal);
+      document.body.appendChild(hud);
+    }
+    hud.classList.toggle('is-on', show);
+    if (!show) return;
+    var left = remaining();
+    setText(hudName, T().hudName);
+    setText(hudVal, fmtTime(left));
+    hud.classList.toggle('is-low', left <= 10);
+  }
+
+  // Фоновая проверка: работает при закрытом пульте, на паузе и при переходах между комнатами (время — по часам, не по кадрам).
+  function tick() {
+    if (!running()) { snd('engine', false); paintHud(); return; }
+    if (pendingCut) {                                                                       // время вышло, пока игра была закрыта
+      pendingCut = false;
+      cutPower();
+      toast('toastOff');
+      saveNow('generator');
+    }
+    if (onlineAt && !isPreview() && remaining() <= 0) shutdown();
+    snd('engine', !!onlineAt);                                                              // идемпотентно: поднимает звук после первого касания и после загрузки
+    paintHud();
+  }
+
   // ---- Цикл кадров: анимация рычагов, обороты, таймер ----
   function update(dt) {
     var i, id, target;
@@ -709,11 +917,12 @@
       }
     }
     if (phase === 'crank') stepCrank(dt);
+    else if (phase === 'stabilize') stepStab(dt);
     else if (phase === 'fail') { rpm = Math.max(0, rpm - 1600 * dt); rpmShown = rpm; }     // двигатель глохнет: стрелка падает
     else if (phase === 'running') {
       rpm += clamp(IDLE_RPM - rpm, -1500 * dt, 1500 * dt);                                 // выход на холостые
       rpmShown = rpm + Math.sin(performance.now() / 85) * 18;                              // лёгкая вибрация стрелки
-    } else rpmShown = rpm;
+    } else { rpm = Math.max(0, rpm - 1600 * dt); rpmShown = rpm; }                          // prep / ready: остановленный двигатель (после автоотключения стрелка падает)
     paintRpm();
     paintTimer();
     paintStatus();
@@ -742,11 +951,12 @@
     document.body.classList.toggle('sl-gn-open', isOpen);
     if (!isOpen) { var a = document.activeElement; if (a && ui.root.contains(a)) a.blur(); }
     if (was && !isOpen) emit(false);
+    paintHud();
   }
 
   // Приложение свернули посреди попытки: попытка отменяется (рычаги остаются), время не тратится.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState !== 'hidden' || !isOpen || phase !== 'crank') return;
+    if (document.visibilityState !== 'hidden' || !isOpen || (phase !== 'crank' && phase !== 'stabilize')) return;
     abortAttempt();
     showMsg('warn', 'wAbort', null, 2200);
   });
@@ -817,6 +1027,7 @@
     pressStart: function () {
       if (!isOpen) return false;
       if (phase === 'running') { snd('click'); showMsg('info', 'wRunning', null, 1800); return false; }
+      if (phase === 'stabilize') { snd('click'); showMsg('info', 'wStab', null, 1800); return false; }
       if (phase === 'prep') {
         snd('deny');
         showMsg('warn', 'wLocked', null, 2400);
@@ -831,6 +1042,18 @@
 
     phase: function () { return phase; },
     isStarted: function () { return hasStarted; },
+    isOnline: function () { return !!onlineAt; },
+    isPowered: function () { return !!onlineAt; },
+    remaining: remaining,
+    // Подача топлива при стабилизации: удержание «больше» / «меньше». true, если ввод принят.
+    setFeedInput: function (dir, on) {
+      if (dir !== 'up' && dir !== 'down') return false;
+      on = !!on;
+      if (on && (!isOpen || phase !== 'stabilize')) return false;
+      feedIn[dir] = on;
+      if (on) snd('click');
+      return true;
+    },
     setFuel: function (v) { if (isFinite(v)) { fuel = clamp(v, 0, 1); paintFuel(); } },
     setRpm: function (v) { if (isFinite(v)) { rpm = clamp(v, 0, RPM_MAX); rpmShown = rpm; paintRpm(true); } },
     setTimer: function (s) { if (isFinite(s)) { timerSec = clamp(s, 0, TRIAL_SECONDS); paintTimer(); } },
@@ -856,7 +1079,7 @@
     },
     layout: function () {
       return {
-        rpmMax: RPM_MAX, redline: REDLINE, workZone: [WORK_LO, WORK_HI], trialSeconds: TRIAL_SECONDS,
+        rpmMax: RPM_MAX, redline: REDLINE, workZone: [WORK_LO, WORK_HI], trialSeconds: TRIAL_SECONDS, stabSeconds: STAB_SECONDS, runSeconds: RUN_SECONDS,
         switches: SWITCHES.slice(), order: ORDER.slice(), rhythm: { fastMs: FAST_MS, goodMaxMs: GOOD_MAX_MS, slowMs: SLOW_MS }
       };
     },
@@ -864,7 +1087,8 @@
       return {
         open: isOpen, fuel: fuel, rpm: rpm, timer: timerSec,
         switches: { valve: sw.valve, power: sw.power, ignition: sw.ignition }, startPressed: startDown,
-        phase: phase, started: hasStarted, locked: startLocked(), unstable: unstable, rhythm: rhythm, step: nextStep()
+        phase: phase, started: hasStarted, locked: startLocked(), unstable: unstable, rhythm: rhythm, step: nextStep(),
+        online: !!onlineAt, remaining: remaining(), onlineAt: onlineAt, stab: stab, feed: feed
       };
     },
     sync: sync,
@@ -896,7 +1120,18 @@
     api.close();
   }, true);
 
+  // Клавиатура (компьютер): стрелки вверх / вниз (или W / S) — подача топлива при стабилизации.
+  function feedKey(e, on) {
+    var d = e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' ? 'up' : (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S' ? 'down' : null);
+    if (!d || !isOpen || (on && phase !== 'stabilize')) return;
+    e.preventDefault();
+    if (!e.repeat || !on) api.setFeedInput(d, on);
+  }
+  window.addEventListener('keydown', function (e) { feedKey(e, true); }, true);
+  window.addEventListener('keyup', function (e) { feedKey(e, false); }, true);
+
   S.generator = api;
+  tickTimer = setInterval(tick, TICK_MS);
   tryRegisterSave();                       // секция сохранения подключается сразу: SL.save.apply() вызывается до старта игры
   registerInteraction();
   if (window.console && console.info) console.info('[SL] интерфейс пульта генератора загружен');
