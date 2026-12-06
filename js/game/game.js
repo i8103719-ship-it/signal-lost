@@ -376,6 +376,16 @@
       }
     }
 
+    // Неисправный электрощиток (js/game/fusebox-ui.js): экран закрывается, если игру остановили или возобновили снаружи.
+    var FB = window.SL.fusebox;
+    if (FB && typeof FB.sync === 'function') {
+      try {
+        FB.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка экрана щитка:', err);
+      }
+    }
+
     // Этап 3.6: инвентарь очищается при остановке игры (новая партия — пустой инвентарь).
     var V = window.SL.inventory;
     if (V && typeof V.sync === 'function') {
