@@ -1,7 +1,7 @@
 /* Синтезированный звук (WebAudio): гул станции + щелчок кнопки. Старт — по первому касанию */
 (function (S) {
   'use strict';
-  let ctx, master;
+  let ctx, master, eng = null;
   const level = () => { const s = S.settings.get(); return s.sound ? s.volume / 100 : 0; };
   S.audio = {
     start() {
@@ -158,6 +158,39 @@
         h.gain.setValueAtTime(0.3 * (1 - i / 11), at); h.gain.exponentialRampToValueAtTime(0.001, at + 0.08);
         k.connect(h); h.connect(master); k.start(at); k.stop(at + 0.09);
       }
+    },
+    // Непрерывный гул работающего генератора (часть 2/2). engine(true) — включить (повторный вызов ничего не делает), engine(false) — плавно заглушить.
+    // Громкость задаёт общий регулятор master, поэтому настройки звука действуют и на уже играющий двигатель.
+    engine(on) {
+      if (!on) {
+        if (!eng) return;
+        const e = eng; eng = null;
+        e.g.gain.cancelScheduledValues(ctx.currentTime); e.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+        setTimeout(() => e.nodes.forEach(n => { try { n.stop(); } catch (err) { /* уже остановлен */ } }), 700);
+        return;
+      }
+      if (!ctx || eng) return;
+      const t = ctx.currentTime, g = ctx.createGain(), lp = ctx.createBiquadFilter(), nodes = [];
+      lp.type = 'lowpass'; lp.frequency.value = 300;
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.2, t + 0.6);
+      [['sawtooth', 47, 1], ['triangle', 94, 0.45]].forEach(([type, f, v]) => {
+        const o = ctx.createOscillator(), h = ctx.createGain(); o.type = type; o.frequency.value = f; h.gain.value = v;
+        o.connect(h); h.connect(lp); o.start(); nodes.push(o);
+      });
+      const lfo = ctx.createOscillator(), lg = ctx.createGain();                  // тарахтение: дрожание громкости ~11 Гц
+      lfo.frequency.value = 11; lg.gain.value = 0.07; lfo.connect(lg); lg.connect(g.gain); lfo.start(); nodes.push(lfo);
+      lp.connect(g); g.connect(master);
+      eng = { g, nodes };
+    },
+    // Питание отключено: короткий спад напряжения и глухой щелчок
+    powerDown() {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(28, t + 0.9);
+      lp.type = 'lowpass'; lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(90, t + 0.9);
+      g.gain.setValueAtTime(0.28, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.95);
+      o.connect(lp); lp.connect(g); g.connect(master); o.start(t); o.stop(t + 1);
+      setTimeout(() => this.clunk(), 900);
     },
     // Запуск не удался: двигатель кашляет и глохнет, тон падает
     stall() {
