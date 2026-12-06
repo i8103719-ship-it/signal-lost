@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#040405">
+<title>SIGNAL LOST</title>
+
+<link rel="stylesheet" href="style.css?v=3.7">
+<link rel="stylesheet" href="game.css?v=3.7">
+<link rel="stylesheet" href="inventory.css?v=3.9">
+<link rel="stylesheet" href="flashlight.css?v=3.9">
+<link rel="stylesheet" href="lockpick.css?v=3.13">
+<link rel="stylesheet" href="voltage.css?v=3.17">
+<link rel="stylesheet" href="generator.css?v=4.3">
+<link rel="stylesheet" href="fusebox.css?v=4.5">
+<link rel="stylesheet" href="intro.css?v=4.0">
+</head>
+<body>
+
+<canvas id="bg"></canvas>
+<div class="fx vignette"></div>
+<div class="fx scan"></div>
+
+<main id="app">
+  <header class="logo">
+    <h1 class="glitch" data-text="SIGNAL LOST">SIGNAL <span>LOST</span></h1>
+    <p class="sub"><i class="led"></i><i class="led"></i>SECTOR 09 // CONNECTION LOST</p>
+  </header>
+
+  <div class="stage">
+    <section class="panel active" id="panel-menu">
+      <nav class="menu">
+        <button data-action="new" data-i18n="menu.new"></button>
+        <button data-action="continue" data-i18n="menu.continue"></button>
+        <button data-action="settings" data-i18n="menu.settings"></button>
+        <button data-action="credits" data-i18n="menu.credits"></button>
+        <button data-action="exit" data-i18n="menu.exit"></button>
+      </nav>
+    </section>
+
+    <section class="panel" id="panel-settings" aria-hidden="true">
+      <div class="card">
+        <h2 data-i18n="set.title"></h2>
+        <div class="row">
+          <span data-i18n="set.lang"></span>
+          <div class="seg">
+            <button data-lang="ru">RU</button>
+            <button data-lang="en">EN</button>
+          </div>
+        </div>
+        <div class="row">
+          <span data-i18n="set.sound"></span>
+          <button id="sound"></button>
+        </div>
+        <div class="row">
+          <span data-i18n="set.volume"></span>
+          <b id="volume-val"></b>
+        </div>
+        <input id="volume" type="range" min="0" max="100" step="5" aria-label="volume">
+        <button data-action="back" data-i18n="back"></button>
+      </div>
+    </section>
+
+    <section class="panel" id="panel-info" aria-hidden="true">
+      <div class="card">
+        <h2 id="info-title"></h2>
+        <p id="info-text"></p>
+        <button data-action="back" data-i18n="back"></button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div id="rotate" data-i18n="rotate"></div>
+
+<!-- Основные системы -->
+<script src="js/localization.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/audio.js?v=4.5"></script>
+<script src="js/intro.js?v=4.0"></script>
+<script src="js/menu.js"></script>
+<script src="js/background.js"></script>
+
+<!-- Игровые модули -->
+<script src="js/game/sprite.js?v=3.7"></script>
+<script src="js/game/input.js?v=3.7"></script>
+<script src="js/game/world.js?v=4.5"></script>
+<script src="js/game/environment.js?v=3.7"></script>
+<script src="js/game/player.js?v=3.7"></script>
+<script src="js/game/save.js?v=3.7"></script>
+<script src="js/game/interact.js?v=3.7"></script>
+<script src="js/game/interact-objects.js?v=3.10"></script>
+<script src="js/game/items.js?v=3.10"></script>
+<script src="js/game/item-pickups.js?v=3.14"></script>
+<script src="js/game/inventory-ui.js?v=3.14"></script>
+<script src="js/game/lockpick-ui.js?v=3.13"></script>
+<script src="js/game/flashlight.js?v=3.15"></script>
+<script src="js/game/power-switch.js?v=3.17"></script>
+<script src="js/game/voltage-ui.js?v=3.17"></script>
+<script src="js/game/generator-ui.js?v=4.3"></script>
+<script src="js/game/fusebox-ui.js?v=4.5"></script>
+<script src="js/game/game.js?v=4.2"></script>
+<script src="js/game/pause.js?v=3.7"></script>
+
+<!-- Главный файл -->
+<script src="js/main.js"></script>
+
+</body>
+</html>
