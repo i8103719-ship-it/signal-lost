@@ -1,0 +1,236 @@
+/* =====================================================================
+   Неисправный электрощиток (крупный план) — только интерфейс (js/game/fusebox-ui.js).
+
+   <div id="sl-fusebox" class="sl-fb">
+     <div class="sl-fb__card">
+       <div class="sl-fb__head">…лампы, заголовок, кнопка .sl-fb__exit…</div>
+       <div class="sl-fb__body">
+         <div class="sl-fb__stage"><canvas class="sl-fb__canvas"></canvas></div>   — картинка щитка, пиксель-арт 72×88
+         <section class="sl-fb__info">…описание предохранителя…</section>
+   Состояние: .is-on (экран открыт, ставит fusebox-ui.js). body.sl-fb-open прячет панель паузы.
+   z-index как у пульта генератора и экрана взлома: 8 (выше джойстика и кнопок, ниже #rotate).
+   Глобальные button-стили из style.css перекрываются селектором button.sl-fb__exit.
+   ===================================================================== */
+
+.sl-fb {
+  --fb-red: 193 18 31;
+  --fb-dark: 74 13 18;
+  --fb-hot: 255 59 48;
+
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding:
+    calc(env(safe-area-inset-top, 0px) + 6px)
+    calc(env(safe-area-inset-right, 0px) + 10px)
+    calc(env(safe-area-inset-bottom, 0px) + 6px)
+    calc(env(safe-area-inset-left, 0px) + 10px);
+  background:
+    repeating-linear-gradient(0deg, rgb(0 0 0 / .35) 0 2px, transparent 2px 4px),
+    radial-gradient(ellipse at 50% 50%, rgb(var(--fb-dark) / .4) 0%, rgb(0 0 0 / 0) 65%),
+    rgb(2 1 2 / .95);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .2s steps(4), visibility 0s linear .2s;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: none;
+}
+.sl-fb.is-on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s steps(4), visibility 0s; }
+
+body.sl-fb-open .sl-pause { display: none; }
+
+/* ---------- корпус экрана ---------- */
+.sl-fb__card {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 900px);
+  height: 100%;
+  max-height: 620px;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(4px, 1.4vmin, 12px);
+  padding: clamp(6px, 2vmin, 16px);
+  background:
+    repeating-linear-gradient(90deg, rgb(255 255 255 / .02) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, rgb(24 27 31 / .98), rgb(10 11 13 / .98));
+  border: 3px solid #000;
+  outline: 2px solid rgb(var(--fb-red) / .85);
+  outline-offset: -5px;
+  box-shadow: 4px 4px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .06), 0 0 30px rgb(var(--fb-red) / .22);
+  color: rgb(224 220 218);
+  font-family: "Courier New", ui-monospace, monospace;
+}
+.sl-fb__card::before,
+.sl-fb__card::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  width: 4px;
+  height: 4px;
+  background: #8d97a1;
+  box-shadow: 0 0 0 1px #000, 1px 1px 0 1px #3a424b;
+  pointer-events: none;
+}
+.sl-fb__card::before { left: 3px; }
+.sl-fb__card::after { right: 3px; }
+
+/* ---------- заголовок ---------- */
+.sl-fb__head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vmin, 14px);
+  padding: 0 clamp(4px, 1vmin, 8px) clamp(4px, 1.2vmin, 8px);
+  border-bottom: 1px solid rgb(var(--fb-red) / .5);
+}
+.sl-fb__lamps { flex: none; display: flex; gap: 5px; }
+.sl-fb__bulb {
+  width: clamp(10px, 2.4vmin, 15px);
+  height: clamp(10px, 2.4vmin, 15px);
+  background: rgb(var(--fb-hot));
+  box-shadow: 0 0 9px rgb(var(--fb-hot) / .95), 0 0 0 2px #000;
+  animation: sl-fb-bulb 1.4s steps(2) infinite;
+}
+.sl-fb__bulb.is-b { animation-delay: .7s; }
+@keyframes sl-fb-bulb { 0%, 55% { opacity: 1; } 60%, 100% { opacity: .2; } }
+
+.sl-fb__titles { flex: 1; min-width: 0; }
+.sl-fb__title {
+  font-weight: 700;
+  font-size: clamp(12px, 3.2vmin, 19px);
+  letter-spacing: .2em;
+  color: rgb(var(--fb-hot));
+  text-shadow: 1px 1px 0 #000, 0 0 10px rgb(var(--fb-hot) / .4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-fb__statusrow { margin-top: 2px; display: flex; align-items: center; gap: 7px; min-width: 0; }
+.sl-fb__slamp {
+  flex: none;
+  width: clamp(7px, 1.8vmin, 10px);
+  height: clamp(7px, 1.8vmin, 10px);
+  background: rgb(var(--fb-hot));
+  box-shadow: 0 0 7px rgb(var(--fb-hot) / .9), 0 0 0 2px #000;
+  animation: sl-fb-bulb 1s steps(2) infinite;
+}
+.sl-fb__status {
+  min-width: 0;
+  font-size: clamp(10px, 2.4vmin, 13px);
+  letter-spacing: .18em;
+  color: rgb(255 214 208 / .8);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- кнопка закрытия (≥ 44 px для касания) ---------- */
+button.sl-fb__exit {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .6em;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 clamp(10px, 2.4vmin, 18px);
+  font: 700 clamp(11px, 2.7vmin, 14px)/1 "Courier New", ui-monospace, monospace;
+  letter-spacing: .2em;
+  text-indent: 0;
+  text-align: center;
+  text-transform: uppercase;
+  color: rgb(255 214 208);
+  background: rgb(var(--fb-dark) / .95);
+  border: 2px solid rgb(var(--fb-hot));
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 12px rgb(var(--fb-hot) / .35);
+  text-shadow: 1px 1px 0 #000;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-fb__exit:hover,
+button.sl-fb__exit:focus-visible,
+button.sl-fb__exit:active { padding: 0 clamp(10px, 2.4vmin, 18px); color: #fff; background: rgb(140 16 26 / .95); outline: 0; }
+button.sl-fb__exit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+.sl-fb__exit-x { font-size: 1.9em; line-height: .6; letter-spacing: 0; }
+.sl-fb__exit-text { margin-right: -.2em; }
+
+/* ---------- тело: картинка слева, описание справа ---------- */
+.sl-fb__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  gap: clamp(8px, 2.4vmin, 18px);
+}
+
+.sl-fb__stage {
+  position: relative;
+  flex: 1 1 58%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: clamp(4px, 1.2vmin, 10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 45%, rgb(255 255 255 / .05) 0%, transparent 70%),
+    #07090b;
+  border: 2px solid #000;
+  box-shadow: inset 0 0 0 1px rgb(var(--fb-red) / .45), inset 0 0 24px rgb(0 0 0 / .7);
+  overflow: hidden;
+}
+.sl-fb__canvas {
+  flex: none;
+  display: block;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
+  box-shadow: 0 0 0 2px #000, 0 0 18px rgb(0 0 0 / .8);
+}
+
+.sl-fb__info {
+  flex: 1 1 42%;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: clamp(6px, 1.8vmin, 14px);
+  display: flex;
+  flex-direction: column;
+  gap: clamp(6px, 1.6vmin, 12px);
+  overflow: hidden;
+  background: rgb(0 0 0 / .35);
+  border: 1px solid rgb(var(--fb-red) / .45);
+}
+.sl-fb__info-title {
+  margin: 0;
+  font: 700 clamp(11px, 2.8vmin, 15px)/1.2 "Courier New", ui-monospace, monospace;
+  letter-spacing: .22em;
+  color: rgb(var(--fb-hot));
+  text-shadow: 1px 1px 0 #000;
+  padding-bottom: clamp(4px, 1vmin, 8px);
+  border-bottom: 1px solid rgb(var(--fb-red) / .4);
+}
+.sl-fb__info-text {
+  margin: 0;
+  font-size: clamp(11px, 2.7vmin, 15px);
+  line-height: 1.4;
+  letter-spacing: .03em;
+  color: rgb(214 210 208);
+}
+.sl-fb__info-text.is-key { color: rgb(255 226 190); }
+
+/* Низкие экраны (альбомные телефоны ≈ 360 px по высоте): плотнее. */
+@media (max-height: 400px) {
+  .sl-fb { padding-top: calc(env(safe-area-inset-top, 0px) + 3px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 3px); }
+  .sl-fb__info-text { line-height: 1.3; }
+}
