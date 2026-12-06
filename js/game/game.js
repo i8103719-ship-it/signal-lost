@@ -366,6 +366,16 @@
       }
     }
 
+    // Пульт генератора (js/game/generator-ui.js): экран закрывается, если игру остановили или возобновили снаружи.
+    var GN = window.SL.generator;
+    if (GN && typeof GN.sync === 'function') {
+      try {
+        GN.sync();
+      } catch (err) {
+        console.error('[SL.game] Ошибка пульта генератора:', err);
+      }
+    }
+
     // Этап 3.6: инвентарь очищается при остановке игры (новая партия — пустой инвентарь).
     var V = window.SL.inventory;
     if (V && typeof V.sync === 'function') {
