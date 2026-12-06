@@ -40,6 +40,32 @@
         o.connect(g); g.connect(master); o.start(t); o.stop(t + p[2] + 0.01);
       });
     },
+    // Этап 2 (щиток): срыв заклёпки. Резкий щелчок среза, звон отскочившей шляпки и глухой удар о корпус.
+    // which: 'top' — звонче и выше, 'bottom' — глуше и ниже: две заклёпки звучат по-разному.
+    rivet(which) {
+      if (!ctx || !level()) return;
+      const t = ctx.currentTime, f = which === 'bottom' ? 0.78 : 1;
+      const len = Math.floor(ctx.sampleRate * 0.045), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      const n = ctx.createBufferSource(), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+      n.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = 3900 * f; bp.Q.value = 2.2;
+      ng.gain.setValueAtTime(0.6, t); ng.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+      n.connect(bp); bp.connect(ng); ng.connect(master); n.start(t);
+      [[2480 * f, 0.16, 0.22], [3730 * f, 0.09, 0.13], [5210 * f, 0.04, 0.08]].forEach(p => {   // звон шляпки
+        const o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = p[0];
+        g.gain.setValueAtTime(p[1], t + 0.005); g.gain.exponentialRampToValueAtTime(0.001, t + 0.005 + p[2]);
+        o.connect(g); g.connect(master); o.start(t + 0.005); o.stop(t + p[2] + 0.02);
+      });
+      const k = ctx.createOscillator(), kg = ctx.createGain();                                     // удар о корпус
+      k.type = 'triangle'; k.frequency.setValueAtTime(170 * f, t + 0.02); k.frequency.exponentialRampToValueAtTime(65, t + 0.1);
+      kg.gain.setValueAtTime(0.3, t + 0.02); kg.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+      k.connect(kg); kg.connect(master); k.start(t + 0.02); k.stop(t + 0.12);
+      const b = ctx.createOscillator(), bg = ctx.createGain();                                     // второй, тихий отскок
+      b.type = 'square'; b.frequency.value = 4200 * f;
+      bg.gain.setValueAtTime(0.05, t + 0.14); bg.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      b.connect(bg); bg.connect(master); b.start(t + 0.14); b.stop(t + 0.19);
+    },
     // Штифт сорвался и упал: глухой короткий стук
     slip() {
       if (!ctx || !level()) return;
