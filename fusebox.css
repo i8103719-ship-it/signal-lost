@@ -7,6 +7,8 @@
        <div class="sl-fb__body">
          <div class="sl-fb__stage"><canvas class="sl-fb__canvas"></canvas></div>   — картинка щитка, пиксель-арт 72×88
          <section class="sl-fb__info">…описание предохранителя…</section>
+   Этап 2: поверх холста лежат кнопки заклёпок (.sl-fb__rivet, ≥ 48 px), в панели — прогресс, «Извлечь предохранитель» (.sl-fb__take)
+   и короткое сообщение (.sl-fb__note). Состояния корня: .is-free (обе заклёпки сняты), .is-empty (предохранитель извлечён).
    Состояние: .is-on (экран открыт, ставит fusebox-ui.js). body.sl-fb-open прячет панель паузы.
    z-index как у пульта генератора и экрана взлома: 8 (выше джойстика и кнопок, ниже #rotate).
    Глобальные button-стили из style.css перекрываются селектором button.sl-fb__exit.
@@ -190,9 +192,12 @@ button.sl-fb__exit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 
   box-shadow: inset 0 0 0 1px rgb(var(--fb-red) / .45), inset 0 0 24px rgb(0 0 0 / .7);
   overflow: hidden;
 }
+.sl-fb__view { position: relative; flex: none; }   /* размер задаёт fusebox-ui.js (fit): целое число × 72×88 */
 .sl-fb__canvas {
   flex: none;
   display: block;
+  width: 100%;
+  height: 100%;
   image-rendering: crisp-edges;
   image-rendering: pixelated;
   box-shadow: 0 0 0 2px #000, 0 0 18px rgb(0 0 0 / .8);
@@ -233,4 +238,105 @@ button.sl-fb__exit:active { transform: translate(2px, 2px); box-shadow: 1px 1px 
 @media (max-height: 400px) {
   .sl-fb { padding-top: calc(env(safe-area-inset-top, 0px) + 3px); padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 3px); }
   .sl-fb__info-text { line-height: 1.3; }
+}
+
+/* =====================================================================
+   Этап 2: заклёпки, извлечение предохранителя
+   ===================================================================== */
+.sl-fb [hidden] { display: none !important; }
+
+/* Кнопки заклёпок: невидимые накладки на холсте (рисунок и метка-прицел — на самом холсте). Цель касания 48×48 px. */
+button.sl-fb__rivet {
+  position: absolute;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  min-height: 0;
+  margin: -24px 0 0 -24px;                 /* центр кнопки — в центре заклёпки */
+  padding: 0;
+  display: block;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  color: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button.sl-fb__rivet:hover,
+button.sl-fb__rivet:active,
+button.sl-fb__rivet:focus-visible { padding: 0; background: transparent; box-shadow: none; border: 0; outline: 0; }
+button.sl-fb__rivet:active { background: rgb(255 179 71 / .16); }
+button.sl-fb__rivet:focus-visible { outline: 2px dashed #ffb347; outline-offset: -4px; }
+
+/* Толчок холста при срыве заклёпки: 2 px туда-обратно, шагами (пиксельный стиль). */
+.sl-fb__view.is-shake { animation: sl-fb-shake .18s steps(2) 1; }
+@keyframes sl-fb-shake { 0% { transform: translate(2px, -1px); } 50% { transform: translate(-2px, 1px); } 100% { transform: none; } }
+
+/* Прогресс: две метки + «Заклёпки: 1/2» */
+.sl-fb__prog { flex: none; display: flex; align-items: center; gap: 8px; }
+.sl-fb__pips { display: flex; gap: 4px; }
+.sl-fb__pip { width: 10px; height: 10px; background: #1a1d20; box-shadow: 0 0 0 2px #000, inset 0 0 0 1px #4d5963; }
+.sl-fb__pip.is-done { background: #ffb347; box-shadow: 0 0 0 2px #000, 0 0 6px rgb(255 179 71 / .7); }
+.sl-fb__prog-text { font-size: clamp(10px, 2.5vmin, 13px); letter-spacing: .14em; text-transform: uppercase; color: rgb(255 226 190); }
+.sl-fb__hint { color: rgb(255 214 208 / .75); font-size: clamp(10px, 2.5vmin, 14px); }
+
+/* Кнопка «Извлечь предохранитель» (≥ 48 px) */
+button.sl-fb__take {
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 6px clamp(8px, 2vmin, 14px);
+  font: 700 clamp(11px, 2.8vmin, 14px)/1.2 "Courier New", ui-monospace, monospace;
+  letter-spacing: .14em;
+  text-align: center;
+  text-transform: uppercase;
+  color: #1a0f05;
+  background: #ffb347;
+  border: 2px solid #000;
+  border-radius: 0;
+  box-shadow: 3px 3px 0 #000, 0 0 14px rgb(255 179 71 / .45);
+  text-shadow: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  animation: sl-fb-take 1.1s steps(2) infinite;
+}
+button.sl-fb__take:hover,
+button.sl-fb__take:focus-visible { padding: 6px clamp(8px, 2vmin, 14px); color: #000; background: #ffc566; outline: 0; }
+button.sl-fb__take:active { padding: 6px clamp(8px, 2vmin, 14px); color: #000; background: #e89a2e; transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; animation: none; }
+@keyframes sl-fb-take { 0%, 60% { box-shadow: 3px 3px 0 #000, 0 0 14px rgb(255 179 71 / .5); } 61%, 100% { box-shadow: 3px 3px 0 #000, 0 0 3px rgb(255 179 71 / .2); } }
+
+/* Короткое сообщение (внутри панели: игровой тост лежит под этим экраном) */
+.sl-fb__note {
+  flex: none;
+  margin: 0;
+  padding: 4px 8px;
+  min-height: 0;
+  font-size: clamp(10px, 2.5vmin, 14px);
+  line-height: 1.3;
+  color: #bfe9b0;
+  background: rgb(20 60 20 / .45);
+  border-left: 3px solid #6fcf5a;
+  opacity: 0;
+  visibility: hidden;
+}
+.sl-fb__note.is-on { opacity: 1; visibility: visible; }
+.sl-fb__note.is-warn { color: #ffd2cc; background: rgb(90 14 14 / .55); border-left-color: rgb(var(--fb-hot)); }
+
+/* Низкие экраны: плотнее, чтобы кнопка и текст помещались без прокрутки. */
+@media (max-height: 400px) {
+  .sl-fb__info { gap: 4px; padding: 5px 8px; }
+  .sl-fb__info-text { line-height: 1.25; }
+  .sl-fb__note { padding: 2px 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-fb__view.is-shake, button.sl-fb__take { animation: none; }
 }
