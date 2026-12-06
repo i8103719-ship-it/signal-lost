@@ -1,5 +1,5 @@
 /* SIGNAL LOST — вступительная сцена (аварийный терминал станции).
-   Разметку создаёт js/intro.js. Слои: игровой холст (5) < ... < панели (8) < #rotate (9).
+   Разметку создаёт js/intro.js. Текст печатается по символам (js/intro.js). Слои: игровой холст (5) < ... < панели (8) < #rotate (9).
    Сцена лежит на слое 8: закрывает меню целиком, подсказка о повороте экрана (9) остаётся выше. */
 
 .sl-intro {
@@ -45,7 +45,10 @@
   color: var(--sl-red-dim);
   white-space: nowrap;
   overflow: hidden;
+  opacity: 0;
+  transition: opacity .8s;
 }
+.sl-intro.has-title .sl-intro__hdr { opacity: 1; }
 .sl-intro__led {
   flex: none;
   width: .75em;
@@ -56,45 +59,77 @@
   animation: sl-intro-led 1.3s infinite;
 }
 
-/* окно прокрутки: текст плавно появляется снизу и растворяется под верхней строкой */
+/* окно текста: без прокрутки, весь текст помещается на экран (размер шрифта подбирает js/intro.js) */
+.sl-intro {
+  --sl-pb: calc(env(safe-area-inset-bottom, 0px) + clamp(8px, 3vh, 24px) + 44px + 8px);   /* место под кнопку */
+}
 .sl-intro__viewport {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--sl-pb);
   top: var(--sl-pt);
   overflow: hidden;
   padding: 0 calc(env(safe-area-inset-right, 0px) + 6vw) 0 calc(env(safe-area-inset-left, 0px) + 6vw);
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 14%, #000 86%, transparent 100%);
   animation: sl-intro-flick 3.7s infinite;
 }
-.sl-intro__scroll {
-  max-width: 58em;
+.sl-intro__page {
+  height: 100%;
+  max-width: 1200px;
   margin: 0 auto;
-  will-change: transform;
+  display: flex;
+  flex-direction: column;
 }
 
 .sl-intro__title {
-  margin: 0 0 1.1em;
-  font-size: clamp(22px, 7.6vh, 58px);
+  flex: none;
+  margin: 0 0 .6em;
+  font-size: clamp(18px, 5.2vh, 40px);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: .1em;
   text-transform: uppercase;
   color: var(--sl-red);
   text-shadow: 0 0 10px rgba(255, 42, 36, .75), 0 0 28px rgba(255, 42, 36, .35);
+  opacity: 0;
+  transition: opacity .9s;
+}
+.sl-intro.has-title .sl-intro__title { opacity: 1; }
+
+/* текст: размер шрифта задаёт скрипт; на низких экранах — две колонки */
+.sl-intro__body {
+  flex: 1 1 0;
+  min-height: 0;
+  column-count: auto;
+  column-gap: 5vw;
+  column-fill: auto;
 }
 .sl-intro__line {
-  font-size: clamp(13px, 3.5vh, 23px);
-  line-height: 1.7;
+  break-inside: avoid;
+  font-size: 1em;
+  line-height: 1.5;
   letter-spacing: .06em;
   text-transform: uppercase;
   color: var(--sl-red);
   text-shadow: 0 0 6px rgba(255, 42, 36, .55);
 }
-.sl-intro__gap { height: 1.3em; }
-.sl-intro__cur { animation: sl-intro-cur 1s steps(1) infinite; }
+.sl-intro__gap { height: .8em; break-inside: avoid; }
+/* ещё не напечатанное место занимает, но не видно — переносы слов не «прыгают» */
+.sl-intro__r { visibility: hidden; }
+
+/* курсор: нулевая ширина (не сдвигает текст), блок рисует ::after */
+.sl-intro__cur { position: relative; display: inline; }
+.sl-intro__cur::after {
+  content: "";
+  position: absolute;
+  left: .1em;
+  top: .15em;
+  width: .6em;
+  height: 1.05em;
+  background: var(--sl-red);
+  box-shadow: 0 0 8px rgba(255, 42, 36, .8);
+}
+.sl-intro__cur.is-idle::after { animation: sl-intro-cur 1s steps(1) infinite; }
 
 /* помеха: полоса, сдвиг и цветовое расслоение (включается скриптом редко и ненадолго) */
 .sl-intro__bar {
@@ -109,16 +144,16 @@
 }
 .sl-intro.is-glitch .sl-intro__bar { opacity: 1; }
 .sl-intro.is-glitch .sl-intro__viewport { transform: translateX(-5px); opacity: .85; }
-.sl-intro.is-glitch .sl-intro__scroll { text-shadow: 3px 0 rgba(0, 220, 255, .45), -3px 0 rgba(255, 42, 36, .9); }
+.sl-intro.is-glitch .sl-intro__page { text-shadow: 3px 0 rgba(0, 220, 255, .45), -3px 0 rgba(255, 42, 36, .9); }
 
-/* кнопка: справа внизу, появляется после полной прокрутки */
+/* кнопка: справа внизу, появляется после полной печати текста */
 .sl-intro .sl-intro__btn {
   position: absolute;
   z-index: 1;
   right: calc(env(safe-area-inset-right, 0px) + 5vw);
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 5vh);
+  bottom: calc(env(safe-area-inset-bottom, 0px) + clamp(8px, 3vh, 24px));
   min-width: clamp(170px, 28vw, 270px);
-  min-height: 48px;
+  min-height: 44px;
   justify-content: center;
   text-align: center;
   padding: 0 1.4em;
@@ -166,4 +201,5 @@
 
 @media (prefers-reduced-motion: reduce) {
   .sl-intro__viewport, .sl-intro__led, .sl-intro .sl-intro__btn.is-shown { animation: none; }
+  .sl-intro__cur.is-idle::after { animation: none; }
 }
