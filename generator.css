@@ -368,3 +368,88 @@ canvas.sl-gn__startcv { flex: none; height: 100%; max-height: 76px; width: auto;
   .sl-gn__alarm { animation: none; opacity: .7; }
   .sl-gn__bulb, .sl-gn__slamp, .sl-gn__lowlamp.is-on, .sl-gn__lowtext { animation: none; }
 }
+
+/* =====================================================================
+   Механика запуска (часть 1/2): сообщения, отказ рычага, блокировка кнопки, метроном, неустойчивая работа.
+   ===================================================================== */
+
+/* сообщение поверх тахометра: предупреждения и итог запуска (.is-warn / .is-info / .is-ok / .is-fail) */
+.sl-gn__frame { position: relative; }
+.sl-gn__msg {
+  position: absolute;
+  left: 4%;
+  right: 4%;
+  bottom: 5%;
+  box-sizing: border-box;
+  padding: clamp(3px, 1vmin, 7px) clamp(6px, 1.6vmin, 12px);
+  text-align: center;
+  background: rgb(4 4 5 / .88);
+  border: 2px solid rgb(var(--gn-hot));
+  box-shadow: 2px 2px 0 #000, 0 0 12px rgb(var(--gn-hot) / .35);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sl-gn__msg.is-on { opacity: 1; visibility: visible; }
+.sl-gn__msgt { font-weight: 700; font-size: clamp(10px, 2.7vmin, 15px); letter-spacing: .08em; line-height: 1.2; color: rgb(255 214 208); text-shadow: 1px 1px 0 #000; }
+.sl-gn__msgs { font-size: clamp(9px, 2.1vmin, 12px); line-height: 1.25; letter-spacing: .04em; color: rgb(224 180 176); }
+.sl-gn__msgs:empty { display: none; }
+.sl-gn__msg.is-warn { animation: sl-gn-msgin .22s steps(3); }
+.sl-gn__msg.is-warn .sl-gn__msgt { color: rgb(var(--gn-hot)); }
+.sl-gn__msg.is-info { border-color: #8d97a1; box-shadow: 2px 2px 0 #000; }
+.sl-gn__msg.is-info .sl-gn__msgt { color: #c9d1d8; }
+.sl-gn__msg.is-ok { border-color: rgb(var(--gn-green)); box-shadow: 2px 2px 0 #000, 0 0 14px rgb(var(--gn-green) / .35); }
+.sl-gn__msg.is-ok .sl-gn__msgt { color: rgb(var(--gn-green)); }
+.sl-gn__msg.is-fail { animation: sl-gn-msgin .22s steps(3); }
+.sl-gn__msg.is-fail .sl-gn__msgt { color: rgb(var(--gn-hot)); }
+@keyframes sl-gn-msgin { 0% { transform: translateY(6px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+
+/* состояние запуска в заголовке: лампа статуса зелёная, когда готов / запущен */
+.sl-gn__slamp.is-ok { background: rgb(var(--gn-green)); box-shadow: 0 0 7px rgb(var(--gn-green) / .9), 0 0 0 2px #000; animation: none; }
+.sl-gn__slamp.is-ready { background: rgb(var(--gn-green)); box-shadow: 0 0 7px rgb(var(--gn-green) / .9), 0 0 0 2px #000; }
+
+/* рычаг: «дёргается» при неверном действии и «щёлкает» при верном */
+button.sl-gn__sw.is-deny { animation: sl-gn-deny .42s steps(7); border-color: rgb(var(--gn-hot) / .8); }
+button.sl-gn__sw.is-flip canvas.sl-gn__swcv { animation: sl-gn-flip .2s steps(3); }
+button.sl-gn__sw.is-on { border-color: rgb(var(--gn-green) / .35); }
+@keyframes sl-gn-deny { 0%, 100% { transform: translateX(0); } 15% { transform: translateX(-4px); } 30% { transform: translateX(4px); } 45% { transform: translateX(-3px); } 60% { transform: translateX(3px); } 80% { transform: translateX(-1px); } }
+@keyframes sl-gn-flip { 0% { transform: translateY(-3px); } 50% { transform: translateY(1px); } 100% { transform: none; } }
+
+/* кнопка запуска */
+.sl-gn__startwrap { position: relative; }
+button.sl-gn__start { letter-spacing: .12em; line-height: 1.15; }
+.sl-gn__starttext { white-space: normal; text-align: center; }
+button.sl-gn__start.is-locked,
+button.sl-gn__start.is-locked:hover,
+button.sl-gn__start.is-locked:active {
+  color: #7c828a;
+  cursor: not-allowed;
+  background: linear-gradient(180deg, rgb(24 26 29), rgb(14 15 17));
+  box-shadow: 3px 3px 0 #000, inset 0 0 0 1px rgb(255 255 255 / .05);
+  transform: none;
+}
+button.sl-gn__start.is-deny { animation: sl-gn-deny .42s steps(7); }
+/* метроном: мигающая лампа задаёт верный ритм касаний (≈ 2 в секунду) во время запуска */
+.sl-gn__beat {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  width: clamp(8px, 2vmin, 12px);
+  height: clamp(8px, 2vmin, 12px);
+  background: #0d2a16;
+  box-shadow: 0 0 0 2px #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.sl-gn__beat.is-on { opacity: 1; animation: sl-gn-beat .5s steps(1) infinite; }
+@keyframes sl-gn-beat { 0% { background: rgb(var(--gn-green)); box-shadow: 0 0 9px rgb(var(--gn-green) / .95), 0 0 0 2px #000; } 30%, 100% { background: #0d2a16; box-shadow: 0 0 0 2px #000; } }
+
+/* неустойчивая работа двигателя: прибор трясётся, рамка тревожно краснеет */
+.sl-gn.is-unstable .sl-gn__rpm .sl-gn__frame { animation: sl-gn-shake .12s steps(2) infinite; box-shadow: 0 0 0 2px rgb(var(--gn-hot) / .85), 0 0 14px rgb(var(--gn-hot) / .5); }
+@keyframes sl-gn-shake { 0% { transform: translate(1px, 0); } 50% { transform: translate(-1px, 1px); } 100% { transform: translate(0, -1px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sl-gn__msg.is-warn, .sl-gn__msg.is-fail, button.sl-gn__sw.is-deny, button.sl-gn__start.is-deny,
+  button.sl-gn__sw.is-flip canvas.sl-gn__swcv, .sl-gn.is-unstable .sl-gn__rpm .sl-gn__frame { animation: none; }
+  .sl-gn__beat.is-on { animation: none; background: rgb(var(--gn-green)); }
+}
